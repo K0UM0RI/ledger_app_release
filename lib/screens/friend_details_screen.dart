@@ -340,6 +340,10 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
   }
 
   void _deleteFriend() {
+    final bool hasBalance = !widget.friend.hasZeroBalance;
+    final signedBal =
+        '${widget.friend.amountOwed >= 0 ? '+' : ''}${widget.friend.amountOwed.toStringAsFixed(2)} MAD';
+
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -351,12 +355,45 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
             fontWeight: FontWeight.bold,
           ),
         ),
-        content: Text(
-          "Are you sure you want to delete ${widget.friend.name}? This will remove all transactions.",
-          style: TextStyle(
-            color: widget.isDark ? Colors.grey : Colors.black87,
-          ),
-        ),
+        content: hasBalance
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFD71921).withValues(alpha: 0.14),
+                      border: Border.all(
+                        color: const Color(0xFFD71921).withValues(alpha: 0.6),
+                      ),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      "Warning: ${widget.friend.name} still has an active balance of $signedBal.",
+                      style: const TextStyle(
+                        color: Color(0xFFD71921),
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    "Are you sure you want to delete ${widget.friend.name} and all transactions?",
+                    style: TextStyle(
+                      color: widget.isDark ? Colors.grey : Colors.black87,
+                    ),
+                  ),
+                ],
+              )
+            : Text(
+                "Are you sure you want to delete ${widget.friend.name} and all transactions?",
+                style: TextStyle(
+                  color: widget.isDark ? Colors.grey : Colors.black87,
+                ),
+              ),
         actions: [
           TextButton(
             child: const Text("CANCEL", style: TextStyle(color: Colors.grey)),
@@ -393,7 +430,7 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
           ),
         ),
         content: Text(
-          "This will add a final transaction to settle the balance with ${widget.friend.name}. Current balance: ${widget.friend.amountOwed.toStringAsFixed(2)} MAD",
+          "Settle difference with ${widget.friend.amountOwed.abs().toStringAsFixed(2)} MAD",
           style: TextStyle(
             color: widget.isDark ? Colors.grey : Colors.black87,
           ),
@@ -895,7 +932,7 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
         : Colors.black.withValues(alpha: 0.10);
     final Color titleColor = widget.isDark ? Colors.white : Colors.black87;
     final count = cycle.transactions.length;
-    final entryLabel = count == 1 ? "1 entry" : "$count entries";
+    final txLabel = count == 1 ? "1 transaction" : "$count transactions";
     final cycleTxsNewestFirst = cycle.transactions.reversed.toList();
 
     return Padding(
@@ -938,17 +975,17 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            "SETTLED CYCLE #${cycle.cycleNumber}",
+                            _formatCycleDateRange(cycle),
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
-                              letterSpacing: 1.4,
+                              letterSpacing: 1.0,
                               color: titleColor,
                             ),
                           ),
                           const SizedBox(height: 3),
                           Text(
-                            "$entryLabel • ${_formatCycleDateRange(cycle)}",
+                            txLabel,
                             style: const TextStyle(
                               fontSize: 12,
                               color: Colors.grey,
@@ -1041,15 +1078,9 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
               tooltip: "Settle Up",
               onPressed: _settleUp,
             ),
-          IconButton(
-            icon: const Icon(Icons.delete_forever),
-            color: const Color(0xFFD71921),
-            tooltip: "Delete Friend",
-            onPressed: _deleteFriend,
-          ),
           Center(
             child: Padding(
-              padding: const EdgeInsets.only(right: 16.0),
+              padding: const EdgeInsets.only(right: 4.0),
               child: Text(
                 "${widget.friend.amountOwed.toStringAsFixed(2)} MAD",
                 style: TextStyle(
@@ -1062,6 +1093,35 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
                 ),
               ),
             ),
+          ),
+          PopupMenuButton<String>(
+            key: const Key('friend_more_menu_button'),
+            icon: const Icon(Icons.more_vert),
+            tooltip: 'More options',
+            onSelected: (value) {
+              if (value == 'delete') {
+                _deleteFriend();
+              }
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem<String>(
+                value: 'delete',
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.delete_outline,
+                      color: Color(0xFFD71921),
+                      size: 20,
+                    ),
+                    SizedBox(width: 10),
+                    Text(
+                      'Delete Friend',
+                      style: TextStyle(color: Color(0xFFD71921)),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
         bottom: TabBar(

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../models/friend.dart';
 import '../services/drive_sync_service.dart';
@@ -39,6 +40,8 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
   String _filterMode = 'All'; // 'All', 'They Owe Me', 'I Owe'
   String _sortMode = 'Name'; // 'Name', 'Amount', 'Date'
   final Set<String> _selectedFriendIds = {};
+  Timer? _pendingDeleteTimer;
+  Friend? _pendingDeleteFriend;
 
   final _searchController = TextEditingController();
 
@@ -66,6 +69,7 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _commitPendingDelete();
     WidgetsBinding.instance.removeObserver(this);
     _syncService.removeListener(_onSyncStateChanged);
     if (_syncService.onLocalDataUpdated == _handleRemoteDataUpdated) {
@@ -113,10 +117,9 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
     }
 
     final loadedFriends = await _storage.readFile();
-    final autoArchive = await _settingsStorage.readAutoArchiveZeroBalance();
     if (!mounted) return;
 
-    _autoArchiveZeroBalance = autoArchive;
+    _autoArchiveZeroBalance = true;
     final bool changed = _applyAutoArchiveToAll(loadedFriends);
     if (changed) {
       _storage.writeToFile(loadedFriends);
@@ -145,17 +148,26 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
     return changed;
   }
 
-  void _syncAutoArchiveForFriend(Friend friend) {
+  bool _syncAutoArchiveForFriend(Friend friend) {
+    bool changed = false;
     if (friend.hasZeroBalance) {
-      if (_autoArchiveZeroBalance && !friend.isManuallyUnarchived) {
+      if (_autoArchiveZeroBalance &&
+          !friend.isManuallyUnarchived &&
+          !friend.isArchived) {
         friend.isArchived = true;
+        changed = true;
       }
     } else {
-      friend.isManuallyUnarchived = false;
+      if (friend.isManuallyUnarchived) {
+        friend.isManuallyUnarchived = false;
+        changed = true;
+      }
       if (friend.isArchived) {
         friend.isArchived = false;
+        changed = true;
       }
     }
+    return changed;
   }
 
   void _saveToDisk({
@@ -249,22 +261,6 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
     _handleFriendClick(newFriend);
   }
 
-  void _handleAutoArchiveToggle(bool value) {
-    setState(() {
-      _autoArchiveZeroBalance = value;
-      if (value) {
-        for (final f in _friends) {
-          if (f.hasZeroBalance) {
-            f.isManuallyUnarchived = false;
-            f.isArchived = true;
-          }
-        }
-      }
-    });
-    _settingsStorage.writeAutoArchiveZeroBalance(value);
-    _saveToDisk(autoArchiveChanged: true);
-  }
-
   void _handleSettingsClick() async {
     _clearSelection();
     final bool? shouldReload = await Navigator.push(
@@ -274,8 +270,6 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
           storage: _storage,
           isDark: widget.isDark,
           onThemeChanged: widget.onThemeChanged,
-          autoArchiveZeroBalance: _autoArchiveZeroBalance,
-          onAutoArchiveChanged: _handleAutoArchiveToggle,
           syncService: _syncService,
         ),
       ),
@@ -311,7 +305,19 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
     });
   }
 
+  void _commitPendingDelete() {
+    _pendingDeleteTimer?.cancel();
+    _pendingDeleteTimer = null;
+    final friend = _pendingDeleteFriend;
+    _pendingDeleteFriend = null;
+    if (friend != null && widget.initialFriends == null) {
+      _syncService.recordLocalChange(deletedFriendId: friend.id);
+    }
+  }
+
   Future<void> _openFriendDetails(Friend friend) async {
+    bool deleted = false;
+    final int deletedIndex = _friends.indexOf(friend);
     await Navigator.push(
       context,
       MaterialPageRoute(
@@ -323,18 +329,63 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
             _saveToDisk();
           },
           onDelete: () {
+            deleted = true;
+            _commitPendingDelete();
             setState(() {
               _friends.remove(friend);
               _selectedFriendIds.remove(friend.id);
+              _filteredFriends = _applyFiltersAndSort(_friends);
             });
-            _saveToDisk(deletedFriendId: friend.id);
+            _storage.writeToFile(_friends);
+            _pendingDeleteFriend = friend;
+            _pendingDeleteTimer = Timer(
+              const Duration(seconds: 5),
+              _commitPendingDelete,
+            );
           },
         ),
       ),
     );
     if (!mounted) return;
-    _syncAutoArchiveForFriend(friend);
-    _saveToDisk();
+    if (deleted) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 5),
+          content: Text('Deleted ${friend.name}'),
+          action: SnackBarAction(
+            label: 'UNDO',
+            textColor: const Color(0xFFD71921),
+            onPressed: () {
+              _pendingDeleteTimer?.cancel();
+              _pendingDeleteTimer = null;
+              if (_pendingDeleteFriend?.id == friend.id) {
+                _pendingDeleteFriend = null;
+              }
+              if (!mounted) return;
+              setState(() {
+                if (!_friends.any((f) => f.id == friend.id)) {
+                  final insertAt = deletedIndex < 0
+                      ? _friends.length
+                      : deletedIndex.clamp(0, _friends.length);
+                  _friends.insert(insertAt, friend);
+                }
+                _filteredFriends = _applyFiltersAndSort(_friends);
+              });
+              _storage.writeToFile(_friends);
+            },
+          ),
+        ),
+      );
+      return;
+    }
+    if (_syncAutoArchiveForFriend(friend)) {
+      _saveToDisk();
+    } else {
+      setState(() {
+        _filteredFriends = _applyFiltersAndSort(_friends);
+      });
+    }
   }
 
   void _handleFriendClick(Friend friend) {

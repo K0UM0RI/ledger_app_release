@@ -15,29 +15,6 @@ enum DriveSyncStatus {
   error,
 }
 
-enum FirstSyncChoice {
-  merge,
-  useRemote,
-  useLocal,
-  cancel,
-}
-
-class FirstSyncPromptInfo {
-  final int localFriendCount;
-  final int localTxCount;
-  final int remoteFriendCount;
-  final int remoteTxCount;
-  final DateTime? remoteUpdatedAt;
-
-  const FirstSyncPromptInfo({
-    required this.localFriendCount,
-    required this.localTxCount,
-    required this.remoteFriendCount,
-    required this.remoteTxCount,
-    this.remoteUpdatedAt,
-  });
-}
-
 class DriveAppDataFile {
   final String id;
   final String name;
@@ -375,6 +352,7 @@ class DriveSyncService extends ChangeNotifier {
   final GoogleAuthProvider authProvider;
   final DriveAppDataTransport transport;
   final Duration debounceDuration;
+  final Duration resumeCheckCooldown;
 
   VoidCallback? onLocalDataUpdated;
 
@@ -386,6 +364,7 @@ class DriveSyncService extends ChangeNotifier {
   Completer<void>? _activeSyncCompleter;
   bool _disposed = false;
   Timer? _debounceTimer;
+  DateTime? _lastCheckAt;
 
   DriveSyncService({
     FriendStorage? friendStorage,
@@ -394,6 +373,7 @@ class DriveSyncService extends ChangeNotifier {
     GoogleAuthProvider? authProvider,
     DriveAppDataTransport? transport,
     this.debounceDuration = const Duration(milliseconds: 2500),
+    this.resumeCheckCooldown = const Duration(seconds: 60),
     this.onLocalDataUpdated,
   })  : friendStorage = friendStorage ?? FriendStorage(),
         settingsStorage = settingsStorage ?? SettingsStorage(),
@@ -460,10 +440,25 @@ class DriveSyncService extends ChangeNotifier {
     }
   }
 
-  Future<bool> connectAccount({
-    required Future<FirstSyncChoice> Function(FirstSyncPromptInfo info)
-        onFirstSyncConflict,
-  }) async {
+  bool _payloadDataEquals(CloudSyncPayload a, CloudSyncPayload b) {
+    if (a.autoArchiveZeroBalance != b.autoArchiveZeroBalance) return false;
+    if (a.deletedFriends.length != b.deletedFriends.length) return false;
+    for (final entry in a.deletedFriends.entries) {
+      final other = b.deletedFriends[entry.key];
+      if (other == null || !other.isAtSameMomentAs(entry.value)) {
+        return false;
+      }
+    }
+    String canonicalFriendsJson(List<Friend> friends) {
+      return jsonEncode(
+        friends.map((f) => f.toJson()..remove('updatedAt')).toList(),
+      );
+    }
+
+    return canonicalFriendsJson(a.friends) == canonicalFriendsJson(b.friends);
+  }
+
+  Future<bool> connectAccount() async {
     _lastErrorMessage = null;
     final String? email;
     try {
@@ -482,7 +477,6 @@ class DriveSyncService extends ChangeNotifier {
     _status = DriveSyncStatus.syncing;
     _safeNotify();
 
-    final previousMeta = _meta;
     _meta = _meta.copyWith(
       connectedEmail: email.trim(),
       hasCompletedInitialSync: false,
@@ -491,11 +485,9 @@ class DriveSyncService extends ChangeNotifier {
 
     try {
       final localFriends = await friendStorage.readFile();
-      final localAutoArchive =
-          await settingsStorage.readAutoArchiveZeroBalance();
       final localPayload = CloudSyncPayload(
         updatedAt: DateTime.now(),
-        autoArchiveZeroBalance: localAutoArchive,
+        autoArchiveZeroBalance: true,
         autoArchiveUpdatedAt: _meta.autoArchiveUpdatedAt,
         deletedFriends: _meta.deletedFriends,
         friends: localFriends,
@@ -511,17 +503,22 @@ class DriveSyncService extends ChangeNotifier {
       final bool localHasData = localFriends.isNotEmpty;
       final bool remoteHasData =
           remotePayload != null && remotePayload.friends.isNotEmpty;
+      final now = DateTime.now();
 
       if (!localHasData && remoteHasData) {
         await _applyPayloadLocally(remotePayload);
-        final now = DateTime.now();
+        final remoteModified = primaryFiles.isNotEmpty
+            ? primaryFiles.first.modifiedTime
+            : now;
         _meta = _meta.copyWith(
           hasCompletedInitialSync: true,
           hasPendingLocalChanges: false,
           lastSyncedAt: now,
+          lastRemoteModifiedTime: remoteModified,
           autoArchiveUpdatedAt: remotePayload.autoArchiveUpdatedAt,
           deletedFriends: remotePayload.deletedFriends,
         );
+        _lastCheckAt = now;
         await metaStorage.write(_meta);
         _status = DriveSyncStatus.synced;
         _lastErrorMessage = null;
@@ -531,18 +528,18 @@ class DriveSyncService extends ChangeNotifier {
       }
 
       if (!remoteHasData) {
-        final uploadPayload = localPayload;
-        await transport.uploadFileText(
+        final uploaded = await transport.uploadFileText(
           existingFileId: primaryFileId,
           name: primaryFileName,
-          jsonContent: jsonEncode(uploadPayload.toJson()),
+          jsonContent: jsonEncode(localPayload.toJson()),
         );
-        final now = DateTime.now();
         _meta = _meta.copyWith(
           hasCompletedInitialSync: true,
           hasPendingLocalChanges: false,
           lastSyncedAt: now,
+          lastRemoteModifiedTime: uploaded.modifiedTime,
         );
+        _lastCheckAt = now;
         await metaStorage.write(_meta);
         _status = DriveSyncStatus.synced;
         _lastErrorMessage = null;
@@ -550,87 +547,51 @@ class DriveSyncService extends ChangeNotifier {
         return true;
       }
 
-      // Both local and remote contain data — ask user how to link.
-      final localTxCount =
-          localFriends.fold<int>(0, (sum, f) => sum + f.transactions.length);
-      final remoteTxCount = remotePayload.friends
-          .fold<int>(0, (sum, f) => sum + f.transactions.length);
-
-      final choice = await onFirstSyncConflict(
-        FirstSyncPromptInfo(
-          localFriendCount: localFriends.length,
-          localTxCount: localTxCount,
-          remoteFriendCount: remotePayload.friends.length,
-          remoteTxCount: remoteTxCount,
-          remoteUpdatedAt: remotePayload.updatedAt,
-        ),
+      // Both local and remote contain data — always merge automatically so
+      // users can never accidentally wipe their data on first sign-in.
+      final mergedPayload = LedgerSyncMerger.merge(
+        local: localPayload,
+        remote: remotePayload,
+        now: now,
       );
+      await _applyPayloadLocally(mergedPayload);
 
-      if (choice == FirstSyncChoice.cancel) {
-        await authProvider.signOut();
-        _meta = previousMeta.copyWith(
-          clearConnectedEmail: true,
-          hasCompletedInitialSync: false,
-          hasPendingLocalChanges: false,
+      final bool needsUpload =
+          remoteResult.duplicateFileIds.isNotEmpty ||
+          !_payloadDataEquals(mergedPayload, remotePayload);
+
+      DateTime remoteModified = primaryFiles.isNotEmpty
+          ? primaryFiles.first.modifiedTime
+          : now;
+      if (needsUpload) {
+        final uploaded = await transport.uploadFileText(
+          existingFileId: primaryFileId,
+          name: primaryFileName,
+          jsonContent: jsonEncode(mergedPayload.toJson()),
         );
-        await metaStorage.write(_meta);
-        _status = DriveSyncStatus.disconnected;
-        _safeNotify();
-        return false;
+        remoteModified = uploaded.modifiedTime;
       }
 
-      final now = DateTime.now();
-      CloudSyncPayload finalPayload;
-      bool notifyLocalReload = false;
-
-      if (choice == FirstSyncChoice.useRemote) {
-        await _createAndPruneSnapshot(localPayload, reason: 'pre_replace');
-        finalPayload = remotePayload;
-        await _applyPayloadLocally(finalPayload);
-        notifyLocalReload = true;
-      } else if (choice == FirstSyncChoice.useLocal) {
-        await _createAndPruneSnapshot(remotePayload, reason: 'pre_replace');
-        finalPayload = CloudSyncPayload(
-          updatedAt: now,
-          autoArchiveZeroBalance: localAutoArchive,
-          autoArchiveUpdatedAt: _meta.autoArchiveUpdatedAt ?? now,
-          deletedFriends: const {},
-          friends: localFriends,
-        );
-        await transport.uploadFileText(
-          existingFileId: primaryFileId,
-          name: primaryFileName,
-          jsonContent: jsonEncode(finalPayload.toJson()),
-        );
-      } else {
-        finalPayload = LedgerSyncMerger.merge(
-          local: localPayload,
-          remote: remotePayload,
-          now: now,
-        );
-        await _applyPayloadLocally(finalPayload);
-        await transport.uploadFileText(
-          existingFileId: primaryFileId,
-          name: primaryFileName,
-          jsonContent: jsonEncode(finalPayload.toJson()),
-        );
-        notifyLocalReload = true;
+      for (final duplicateId in remoteResult.duplicateFileIds) {
+        try {
+          await transport.deleteFile(duplicateId);
+        } catch (_) {}
       }
 
       _meta = _meta.copyWith(
         hasCompletedInitialSync: true,
         hasPendingLocalChanges: false,
         lastSyncedAt: now,
-        autoArchiveUpdatedAt: finalPayload.autoArchiveUpdatedAt,
-        deletedFriends: finalPayload.deletedFriends,
+        lastRemoteModifiedTime: remoteModified,
+        autoArchiveUpdatedAt: mergedPayload.autoArchiveUpdatedAt,
+        deletedFriends: mergedPayload.deletedFriends,
       );
+      _lastCheckAt = now;
       await metaStorage.write(_meta);
       _status = DriveSyncStatus.synced;
       _lastErrorMessage = null;
       _safeNotify();
-      if (notifyLocalReload) {
-        onLocalDataUpdated?.call();
-      }
+      onLocalDataUpdated?.call();
       return true;
     } on SyncNetworkException catch (e) {
       _meta = _meta.copyWith(hasPendingLocalChanges: true);
@@ -651,12 +612,14 @@ class DriveSyncService extends ChangeNotifier {
     _debounceTimer?.cancel();
     _debounceTimer = null;
     _queuedFollowUpSync = false;
+    _lastCheckAt = null;
     try {
       await authProvider.signOut();
     } catch (_) {}
 
     _meta = _meta.copyWith(
       clearConnectedEmail: true,
+      clearLastRemoteModifiedTime: true,
       hasCompletedInitialSync: false,
       hasPendingLocalChanges: false,
     );
@@ -668,12 +631,12 @@ class DriveSyncService extends ChangeNotifier {
 
   Future<void> setAutoSyncEnabled(bool enabled) async {
     _meta = _meta.copyWith(autoSyncEnabled: enabled);
-    await metaStorage.write(_meta);
     if (!enabled) {
       _debounceTimer?.cancel();
       _debounceTimer = null;
     }
     _safeNotify();
+    await metaStorage.write(_meta);
     if (enabled && isConnected && _meta.hasPendingLocalChanges) {
       unawaited(syncNow(isAutomatic: true));
     }
@@ -719,6 +682,13 @@ class DriveSyncService extends ChangeNotifier {
     _debounceTimer?.cancel();
     _debounceTimer = null;
 
+    if (isAutomatic &&
+        !_meta.hasPendingLocalChanges &&
+        _lastCheckAt != null &&
+        DateTime.now().difference(_lastCheckAt!) < resumeCheckCooldown) {
+      return Future.value();
+    }
+
     if (_isSyncing) {
       _queuedFollowUpSync = true;
       return _activeSyncCompleter?.future ?? Future.value();
@@ -731,9 +701,13 @@ class DriveSyncService extends ChangeNotifier {
     () async {
       try {
         while (true) {
-          _status = DriveSyncStatus.syncing;
-          _lastErrorMessage = null;
-          _safeNotify();
+          final bool showSyncingUpfront =
+              !isAutomatic || _meta.hasPendingLocalChanges;
+          if (showSyncingUpfront) {
+            _status = DriveSyncStatus.syncing;
+            _lastErrorMessage = null;
+            _safeNotify();
+          }
 
           try {
             final silentEmail = await authProvider.signInSilently();
@@ -743,87 +717,126 @@ class DriveSyncService extends ChangeNotifier {
               );
             }
 
-            final localFriends = await friendStorage.readFile();
-            final localAutoArchive =
-                await settingsStorage.readAutoArchiveZeroBalance();
-            final localPayload = CloudSyncPayload(
-              updatedAt: DateTime.now(),
-              autoArchiveZeroBalance: localAutoArchive,
-              autoArchiveUpdatedAt: _meta.autoArchiveUpdatedAt,
-              deletedFriends: _meta.deletedFriends,
-              friends: localFriends,
-            );
-            final localSnapshotJson = jsonEncode(
-              localFriends.map((f) => f.toJson()).toList(),
-            );
-
             final files = await transport.listFiles();
             final primaryFiles =
-                files.where((f) => f.name == primaryFileName).toList();
-            final remoteResult =
-                await _downloadAndMergePrimaryFiles(primaryFiles);
+                files.where((f) => f.name == primaryFileName).toList()
+                  ..sort((a, b) => b.modifiedTime.compareTo(a.modifiedTime));
 
             final now = DateTime.now();
-            final CloudSyncPayload merged;
-            if (remoteResult.payload != null) {
-              merged = LedgerSyncMerger.merge(
-                local: localPayload,
-                remote: remoteResult.payload!,
-                now: now,
-              );
+            final bool snapshotDue =
+                _meta.lastSnapshotAt == null ||
+                now.difference(_meta.lastSnapshotAt!) >= autoSnapshotInterval;
+
+            final bool remoteUnchanged =
+                primaryFiles.length == 1 &&
+                _meta.lastRemoteModifiedTime != null &&
+                primaryFiles.first.modifiedTime
+                    .isAtSameMomentAs(_meta.lastRemoteModifiedTime!);
+
+            // Fast path: no local edits and Drive file timestamp is unchanged.
+            // Skip downloading AND skip re-uploading completely.
+            if (!_meta.hasPendingLocalChanges &&
+                remoteUnchanged &&
+                !snapshotDue) {
+              _lastCheckAt = now;
+              _lastErrorMessage = null;
+              if (_status != DriveSyncStatus.synced) {
+                _status = DriveSyncStatus.synced;
+                _safeNotify();
+              }
             } else {
-              merged = localPayload;
-            }
+              if (_status != DriveSyncStatus.syncing) {
+                _status = DriveSyncStatus.syncing;
+                _lastErrorMessage = null;
+                _safeNotify();
+              }
 
-            final mergedFriendsJson = jsonEncode(
-              merged.friends.map((f) => f.toJson()).toList(),
-            );
-            final bool localChanged =
-                mergedFriendsJson != localSnapshotJson ||
-                merged.autoArchiveZeroBalance != localAutoArchive;
+              final localFriends = await friendStorage.readFile();
+              final localPayload = CloudSyncPayload(
+                updatedAt: now,
+                autoArchiveZeroBalance: true,
+                autoArchiveUpdatedAt: _meta.autoArchiveUpdatedAt,
+                deletedFriends: _meta.deletedFriends,
+                friends: localFriends,
+              );
+              final localSnapshotJson = jsonEncode(
+                localFriends.map((f) => f.toJson()).toList(),
+              );
 
-            if (localChanged) {
-              await _applyPayloadLocally(merged);
-            }
+              final remoteResult =
+                  await _downloadAndMergePrimaryFiles(primaryFiles);
 
-            await transport.uploadFileText(
-              existingFileId: remoteResult.primaryFileId,
-              name: primaryFileName,
-              jsonContent: jsonEncode(merged.toJson()),
-            );
+              final CloudSyncPayload merged;
+              if (remoteResult.payload != null) {
+                merged = LedgerSyncMerger.merge(
+                  local: localPayload,
+                  remote: remoteResult.payload!,
+                  now: now,
+                );
+              } else {
+                merged = localPayload;
+              }
 
-            // Clean up any duplicate primary files created by concurrent first-uploads.
-            for (final duplicateId in remoteResult.duplicateFileIds) {
-              try {
-                await transport.deleteFile(duplicateId);
-              } catch (_) {}
-            }
+              final mergedFriendsJson = jsonEncode(
+                merged.friends.map((f) => f.toJson()).toList(),
+              );
+              final bool localChanged = mergedFriendsJson != localSnapshotJson;
 
-            DateTime? updatedSnapshotAt = _meta.lastSnapshotAt;
-            if (merged.friends.isNotEmpty &&
-                (updatedSnapshotAt == null ||
-                    now.difference(updatedSnapshotAt) >=
-                        autoSnapshotInterval)) {
-              await _createAndPruneSnapshot(merged, reason: 'auto', now: now);
-              updatedSnapshotAt = now;
-            }
+              if (localChanged) {
+                await _applyPayloadLocally(merged);
+              }
 
-            _meta = _meta.copyWith(
-              hasCompletedInitialSync: true,
-              hasPendingLocalChanges: false,
-              lastSyncedAt: now,
-              lastSnapshotAt: updatedSnapshotAt,
-              autoArchiveUpdatedAt: merged.autoArchiveUpdatedAt,
-              deletedFriends: merged.deletedFriends,
-            );
-            await metaStorage.write(_meta);
+              final bool needsUpload =
+                  remoteResult.payload == null ||
+                  remoteResult.duplicateFileIds.isNotEmpty ||
+                  !_payloadDataEquals(merged, remoteResult.payload!);
 
-            _status = DriveSyncStatus.synced;
-            _lastErrorMessage = null;
-            _safeNotify();
+              DateTime remoteModifiedTime = primaryFiles.isNotEmpty
+                  ? primaryFiles.first.modifiedTime
+                  : now;
+              if (needsUpload) {
+                final uploaded = await transport.uploadFileText(
+                  existingFileId: remoteResult.primaryFileId,
+                  name: primaryFileName,
+                  jsonContent: jsonEncode(merged.toJson()),
+                );
+                remoteModifiedTime = uploaded.modifiedTime;
+              }
 
-            if (localChanged) {
-              onLocalDataUpdated?.call();
+              // Clean up any duplicate primary files created by concurrent first-uploads.
+              for (final duplicateId in remoteResult.duplicateFileIds) {
+                try {
+                  await transport.deleteFile(duplicateId);
+                } catch (_) {}
+              }
+
+              DateTime? updatedSnapshotAt = _meta.lastSnapshotAt;
+              if (merged.friends.isNotEmpty && snapshotDue) {
+                await _createAndPruneSnapshot(merged, reason: 'auto', now: now);
+                updatedSnapshotAt = now;
+              }
+
+              _meta = _meta.copyWith(
+                hasCompletedInitialSync: true,
+                hasPendingLocalChanges: false,
+                lastSyncedAt: needsUpload || localChanged
+                    ? now
+                    : (_meta.lastSyncedAt ?? now),
+                lastRemoteModifiedTime: remoteModifiedTime,
+                lastSnapshotAt: updatedSnapshotAt,
+                autoArchiveUpdatedAt: merged.autoArchiveUpdatedAt,
+                deletedFriends: merged.deletedFriends,
+              );
+              _lastCheckAt = now;
+              await metaStorage.write(_meta);
+
+              _status = DriveSyncStatus.synced;
+              _lastErrorMessage = null;
+              _safeNotify();
+
+              if (localChanged) {
+                onLocalDataUpdated?.call();
+              }
             }
           } on SyncNetworkException catch (e) {
             _lastErrorMessage = e.message;
@@ -919,7 +932,7 @@ class DriveSyncService extends ChangeNotifier {
       final files = await transport.listFiles();
       final primary =
           files.where((f) => f.name == primaryFileName).firstOrNull;
-      await transport.uploadFileText(
+      final uploaded = await transport.uploadFileText(
         existingFileId: primary?.id,
         name: primaryFileName,
         jsonContent: jsonEncode(restoredPayload.toJson()),
@@ -929,9 +942,11 @@ class DriveSyncService extends ChangeNotifier {
         hasCompletedInitialSync: true,
         hasPendingLocalChanges: false,
         lastSyncedAt: now,
+        lastRemoteModifiedTime: uploaded.modifiedTime,
         autoArchiveUpdatedAt: now,
         deletedFriends: const {},
       );
+      _lastCheckAt = now;
       await metaStorage.write(_meta);
 
       _status = DriveSyncStatus.synced;
@@ -953,9 +968,11 @@ class DriveSyncService extends ChangeNotifier {
   Future<void> wipeLocalOnlyAndSignOut() async {
     _debounceTimer?.cancel();
     _debounceTimer = null;
+    _lastCheckAt = null;
     await friendStorage.writeToFile(const []);
     _meta = _meta.copyWith(
       clearConnectedEmail: true,
+      clearLastRemoteModifiedTime: true,
       hasCompletedInitialSync: false,
       hasPendingLocalChanges: false,
       deletedFriends: const {},
@@ -1021,7 +1038,7 @@ class DriveSyncService extends ChangeNotifier {
           friends: const [],
         );
 
-        await transport.uploadFileText(
+        final uploaded = await transport.uploadFileText(
           existingFileId: remoteResult.primaryFileId,
           name: primaryFileName,
           jsonContent: jsonEncode(emptyPayload.toJson()),
@@ -1030,8 +1047,10 @@ class DriveSyncService extends ChangeNotifier {
         _meta = _meta.copyWith(
           hasPendingLocalChanges: false,
           lastSyncedAt: now,
+          lastRemoteModifiedTime: uploaded.modifiedTime,
           deletedFriends: tombstones,
         );
+        _lastCheckAt = now;
         _status = DriveSyncStatus.synced;
       } on SyncNetworkException catch (e) {
         _meta = _meta.copyWith(
