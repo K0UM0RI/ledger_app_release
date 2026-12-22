@@ -13,9 +13,19 @@ import '../models/friend.dart';
 */
 
 class FriendStorage {
+  final Future<Directory> Function()? _directoryProvider;
+
+  FriendStorage({Future<Directory> Function()? directoryProvider})
+      : _directoryProvider = directoryProvider;
+
+  Future<Directory> _getDirectory() {
+    final provider = _directoryProvider;
+    return provider != null ? provider() : getApplicationDocumentsDirectory();
+  }
+
   Future<void> _appendErrorLog(String source, Object error) async {
     try {
-      final directory = await getApplicationDocumentsDirectory();
+      final directory = await _getDirectory();
       final logFile = File('${directory.path}/app_errors.log');
       final line = '[${DateTime.now().toIso8601String()}] $source: $error\n';
       await logFile.writeAsString(line, mode: FileMode.append, flush: true);
@@ -23,7 +33,7 @@ class FriendStorage {
   }
 
   Future<String> get _localPath async {
-    final directory = await getApplicationDocumentsDirectory();
+    final directory = await _getDirectory();
     return directory.path;
   }
 
@@ -129,14 +139,20 @@ class FriendStorage {
         final key = imported.name.toLowerCase();
         if (friendMap.containsKey(key)) {
           final existing = friendMap[key]!;
+          bool added = false;
           for (var tx in imported.transactions) {
             bool exists = existing.transactions.any((eTx) =>
-                eTx.amount == tx.amount &&
-                eTx.reason == tx.reason &&
-                eTx.date.isAtSameMomentAs(tx.date));
+                eTx.id == tx.id ||
+                (eTx.amount == tx.amount &&
+                    eTx.reason == tx.reason &&
+                    eTx.date.isAtSameMomentAs(tx.date)));
             if (!exists) {
               existing.addTransaction(tx);
+              added = true;
             }
+          }
+          if (added) {
+            existing.recalculateBalance();
           }
         } else {
           friendMap[key] = imported;
@@ -152,9 +168,19 @@ class FriendStorage {
 }
 
 class SettingsStorage {
+  final Future<Directory> Function()? _directoryProvider;
+
+  SettingsStorage({Future<Directory> Function()? directoryProvider})
+      : _directoryProvider = directoryProvider;
+
+  Future<Directory> _getDirectory() {
+    final provider = _directoryProvider;
+    return provider != null ? provider() : getApplicationDocumentsDirectory();
+  }
+
   Future<void> _appendErrorLog(String source, Object error) async {
     try {
-      final directory = await getApplicationDocumentsDirectory();
+      final directory = await _getDirectory();
       final logFile = File('${directory.path}/app_errors.log');
       final line = '[${DateTime.now().toIso8601String()}] $source: $error\n';
       await logFile.writeAsString(line, mode: FileMode.append, flush: true);
@@ -162,7 +188,7 @@ class SettingsStorage {
   }
 
   Future<String> get _localPath async {
-    final directory = await getApplicationDocumentsDirectory();
+    final directory = await _getDirectory();
     return directory.path;
   }
 
@@ -221,6 +247,175 @@ class SettingsStorage {
       await file.writeAsString(jsonEncode(map));
     } catch (e) {
       await _appendErrorLog('SettingsStorage.writeAutoArchiveZeroBalance', e);
+    }
+  }
+}
+
+class SyncMetadata {
+  final String? connectedEmail;
+  final bool autoSyncEnabled;
+  final bool hasCompletedInitialSync;
+  final bool hasPendingLocalChanges;
+  final DateTime? lastSyncedAt;
+  final DateTime? lastSnapshotAt;
+  final DateTime? autoArchiveUpdatedAt;
+  final Map<String, DateTime> deletedFriends;
+
+  const SyncMetadata({
+    this.connectedEmail,
+    this.autoSyncEnabled = true,
+    this.hasCompletedInitialSync = false,
+    this.hasPendingLocalChanges = false,
+    this.lastSyncedAt,
+    this.lastSnapshotAt,
+    this.autoArchiveUpdatedAt,
+    this.deletedFriends = const {},
+  });
+
+  SyncMetadata copyWith({
+    String? connectedEmail,
+    bool clearConnectedEmail = false,
+    bool? autoSyncEnabled,
+    bool? hasCompletedInitialSync,
+    bool? hasPendingLocalChanges,
+    DateTime? lastSyncedAt,
+    bool clearLastSyncedAt = false,
+    DateTime? lastSnapshotAt,
+    bool clearLastSnapshotAt = false,
+    DateTime? autoArchiveUpdatedAt,
+    bool clearAutoArchiveUpdatedAt = false,
+    Map<String, DateTime>? deletedFriends,
+  }) {
+    return SyncMetadata(
+      connectedEmail: clearConnectedEmail
+          ? null
+          : (connectedEmail ?? this.connectedEmail),
+      autoSyncEnabled: autoSyncEnabled ?? this.autoSyncEnabled,
+      hasCompletedInitialSync:
+          hasCompletedInitialSync ?? this.hasCompletedInitialSync,
+      hasPendingLocalChanges:
+          hasPendingLocalChanges ?? this.hasPendingLocalChanges,
+      lastSyncedAt: clearLastSyncedAt
+          ? null
+          : (lastSyncedAt ?? this.lastSyncedAt),
+      lastSnapshotAt: clearLastSnapshotAt
+          ? null
+          : (lastSnapshotAt ?? this.lastSnapshotAt),
+      autoArchiveUpdatedAt: clearAutoArchiveUpdatedAt
+          ? null
+          : (autoArchiveUpdatedAt ?? this.autoArchiveUpdatedAt),
+      deletedFriends: deletedFriends ?? Map<String, DateTime>.from(this.deletedFriends),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    if (connectedEmail != null) 'connectedEmail': connectedEmail,
+    'autoSyncEnabled': autoSyncEnabled,
+    'hasCompletedInitialSync': hasCompletedInitialSync,
+    'hasPendingLocalChanges': hasPendingLocalChanges,
+    if (lastSyncedAt != null) 'lastSyncedAt': lastSyncedAt!.toIso8601String(),
+    if (lastSnapshotAt != null)
+      'lastSnapshotAt': lastSnapshotAt!.toIso8601String(),
+    if (autoArchiveUpdatedAt != null)
+      'autoArchiveUpdatedAt': autoArchiveUpdatedAt!.toIso8601String(),
+    'deletedFriends': {
+      for (final entry in deletedFriends.entries)
+        entry.key: entry.value.toIso8601String(),
+    },
+  };
+
+  factory SyncMetadata.fromJson(Map<String, dynamic> json) {
+    DateTime? parseDate(dynamic raw) {
+      if (raw is String && raw.isNotEmpty) {
+        return DateTime.tryParse(raw);
+      }
+      return null;
+    }
+
+    final Map<String, DateTime> parsedDeleted = {};
+    final rawDeleted = json['deletedFriends'];
+    if (rawDeleted is Map) {
+      for (final entry in rawDeleted.entries) {
+        final dt = parseDate(entry.value);
+        if (entry.key != null && dt != null) {
+          parsedDeleted[entry.key.toString()] = dt;
+        }
+      }
+    }
+
+    final rawEmail = json['connectedEmail'];
+    final email = (rawEmail is String && rawEmail.trim().isNotEmpty)
+        ? rawEmail.trim()
+        : null;
+
+    return SyncMetadata(
+      connectedEmail: email,
+      autoSyncEnabled: (json['autoSyncEnabled'] as bool?) ?? true,
+      hasCompletedInitialSync:
+          (json['hasCompletedInitialSync'] as bool?) ?? false,
+      hasPendingLocalChanges:
+          (json['hasPendingLocalChanges'] as bool?) ?? false,
+      lastSyncedAt: parseDate(json['lastSyncedAt']),
+      lastSnapshotAt: parseDate(json['lastSnapshotAt']),
+      autoArchiveUpdatedAt: parseDate(json['autoArchiveUpdatedAt']),
+      deletedFriends: parsedDeleted,
+    );
+  }
+}
+
+class SyncMetadataStorage {
+  final Future<Directory> Function()? _directoryProvider;
+
+  SyncMetadataStorage({Future<Directory> Function()? directoryProvider})
+      : _directoryProvider = directoryProvider;
+
+  Future<Directory> _getDirectory() {
+    final provider = _directoryProvider;
+    return provider != null ? provider() : getApplicationDocumentsDirectory();
+  }
+
+  Future<void> _appendErrorLog(String source, Object error) async {
+    try {
+      final directory = await _getDirectory();
+      final logFile = File('${directory.path}/app_errors.log');
+      final line = '[${DateTime.now().toIso8601String()}] $source: $error\n';
+      await logFile.writeAsString(line, mode: FileMode.append, flush: true);
+    } catch (_) {}
+  }
+
+  Future<File> get _localFile async {
+    final directory = await _getDirectory();
+    return File('${directory.path}/sync_meta.json');
+  }
+
+  Future<SyncMetadata> read() async {
+    try {
+      final file = await _localFile;
+      if (!await file.exists()) {
+        return const SyncMetadata();
+      }
+      final contents = await file.readAsString();
+      final decoded = jsonDecode(contents);
+      if (decoded is Map<String, dynamic>) {
+        return SyncMetadata.fromJson(decoded);
+      }
+      if (decoded is Map) {
+        return SyncMetadata.fromJson(Map<String, dynamic>.from(decoded));
+      }
+      return const SyncMetadata();
+    } catch (e) {
+      await _appendErrorLog('SyncMetadataStorage.read', e);
+      return const SyncMetadata();
+    }
+  }
+
+  Future<void> write(SyncMetadata metadata) async {
+    try {
+      final file = await _localFile;
+      await file.writeAsString(jsonEncode(metadata.toJson()), flush: true);
+    } catch (e) {
+      await _appendErrorLog('SyncMetadataStorage.write', e);
+      rethrow;
     }
   }
 }

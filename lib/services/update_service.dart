@@ -324,7 +324,7 @@ class UpdateService {
 
         if (apkUrl.isEmpty && tagName.isNotEmpty) {
           apkUrl =
-              'https://raw.githubusercontent.com/K0UM0RI/ledger_app_release/main/ledger-v$tagName.apk';
+              'https://github.com/K0UM0RI/ledger_app_release/releases/download/v$tagName/ledger-v$tagName-arm64-v8a.apk';
         }
 
         final hasUpdate = tagName.isNotEmpty &&

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../models/friend.dart';
+import '../services/drive_sync_service.dart';
 import '../services/storage_service.dart';
 import '../services/update_service.dart';
 
@@ -13,6 +14,7 @@ class SettingsPage extends StatefulWidget {
   final Function(bool) onThemeChanged;
   final bool autoArchiveZeroBalance;
   final Function(bool)? onAutoArchiveChanged;
+  final DriveSyncService? syncService;
 
   const SettingsPage({
     super.key,
@@ -21,6 +23,7 @@ class SettingsPage extends StatefulWidget {
     required this.onThemeChanged,
     this.autoArchiveZeroBalance = true,
     this.onAutoArchiveChanged,
+    this.syncService,
   });
 
   @override
@@ -31,12 +34,577 @@ class _SettingsPageState extends State<SettingsPage> {
   late bool _isDark;
   late bool _autoArchiveZeroBalance;
   final SettingsStorage _settingsStorage = SettingsStorage();
+  bool _isConnectingDrive = false;
 
   @override
   void initState() {
     super.initState();
     _isDark = widget.isDark;
     _autoArchiveZeroBalance = widget.autoArchiveZeroBalance;
+    widget.syncService?.addListener(_onSyncChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant SettingsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.syncService != widget.syncService) {
+      oldWidget.syncService?.removeListener(_onSyncChanged);
+      widget.syncService?.addListener(_onSyncChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.syncService?.removeListener(_onSyncChanged);
+    super.dispose();
+  }
+
+  void _onSyncChanged() {
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  String _formatDateTime(DateTime? dt) {
+    if (dt == null) return 'Never';
+    final local = dt.toLocal();
+    final y = local.year.toString().padLeft(4, '0');
+    final m = local.month.toString().padLeft(2, '0');
+    final d = local.day.toString().padLeft(2, '0');
+    final h = local.hour.toString().padLeft(2, '0');
+    final min = local.minute.toString().padLeft(2, '0');
+    return '$y-$m-$d $h:$min';
+  }
+
+  Future<FirstSyncChoice> _showFirstSyncConflictDialog(
+    FirstSyncPromptInfo info,
+  ) async {
+    final result = await showDialog<FirstSyncChoice>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: _isDark ? const Color(0xFF111111) : Colors.white,
+        title: Text(
+          "EXISTING DATA FOUND",
+          style: TextStyle(
+            color: _isDark ? Colors.white : Colors.black,
+            fontWeight: FontWeight.bold,
+            fontSize: 16,
+          ),
+        ),
+        content: Text(
+          "Both this device and Google Drive already have ledger data.\n\n"
+          "• This device: ${info.localFriendCount} friend(s), ${info.localTxCount} transaction(s)\n"
+          "• Google Drive: ${info.remoteFriendCount} friend(s), ${info.remoteTxCount} transaction(s)\n"
+          "  (Last updated: ${_formatDateTime(info.remoteUpdatedAt)})\n\n"
+          "Choose how to link them (a recovery snapshot is saved before overwriting):",
+          style: TextStyle(
+            color: _isDark ? Colors.white70 : Colors.black87,
+            fontSize: 13,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, FirstSyncChoice.cancel),
+            child: const Text("CANCEL", style: TextStyle(color: Colors.grey)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, FirstSyncChoice.useLocal),
+            child: Text(
+              "USE THIS DEVICE",
+              style: TextStyle(color: _isDark ? Colors.white : Colors.black),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, FirstSyncChoice.useRemote),
+            child: Text(
+              "USE CLOUD",
+              style: TextStyle(color: _isDark ? Colors.white : Colors.black),
+            ),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFD71921),
+            ),
+            onPressed: () => Navigator.pop(dialogCtx, FirstSyncChoice.merge),
+            child: const Text(
+              "MERGE BOTH",
+              style: TextStyle(color: Colors.white),
+            ),
+          ),
+        ],
+      ),
+    );
+    return result ?? FirstSyncChoice.cancel;
+  }
+
+  Future<void> _handleConnectDrive() async {
+    final syncService = widget.syncService;
+    if (syncService == null || _isConnectingDrive) return;
+
+    setState(() => _isConnectingDrive = true);
+    try {
+      final connected = await syncService.connectAccount(
+        onFirstSyncConflict: _showFirstSyncConflictDialog,
+      );
+      if (!mounted) return;
+      if (connected) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              syncService.status == DriveSyncStatus.pendingOffline
+                  ? 'Connected. Will finish syncing when back online.'
+                  : 'Connected to Google Drive!',
+            ),
+          ),
+        );
+      } else if (syncService.lastErrorMessage != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(syncService.lastErrorMessage!),
+            backgroundColor: const Color(0xFFD71921),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isConnectingDrive = false);
+      }
+    }
+  }
+
+  Future<void> _handleOpenSnapshots() async {
+    final syncService = widget.syncService;
+    if (syncService == null || !syncService.isConnected) return;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: _isDark ? const Color(0xFF111111) : Colors.white,
+        content: Row(
+          children: [
+            const CircularProgressIndicator(color: Color(0xFFD71921)),
+            const SizedBox(width: 20),
+            Text(
+              "Loading cloud snapshots...",
+              style: TextStyle(color: _isDark ? Colors.white : Colors.black),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    List<DriveSnapshotInfo> snapshots = const [];
+    String? errorMsg;
+    try {
+      snapshots = await syncService.listSnapshots();
+    } catch (e) {
+      errorMsg = e.toString();
+    }
+
+    if (!mounted) return;
+    Navigator.pop(context); // Close loading dialog
+
+    if (errorMsg != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not load snapshots: $errorMsg'),
+          backgroundColor: const Color(0xFFD71921),
+        ),
+      );
+      return;
+    }
+
+    await showDialog(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: _isDark ? const Color(0xFF111111) : Colors.white,
+        title: Text(
+          "CLOUD SNAPSHOTS",
+          style: TextStyle(
+            color: _isDark ? Colors.white : Colors.black,
+            fontWeight: FontWeight.bold,
+            fontSize: 16,
+          ),
+        ),
+        content: snapshots.isEmpty
+            ? Text(
+                "No recovery snapshots saved in Google Drive yet.",
+                style: TextStyle(color: _isDark ? Colors.grey : Colors.black87),
+              )
+            : SizedBox(
+                width: double.maxFinite,
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: snapshots.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (ctx, index) {
+                    final snap = snapshots[index];
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        Icons.restore,
+                        color: _isDark ? Colors.white70 : Colors.black87,
+                      ),
+                      title: Text(
+                        snap.reason,
+                        style: TextStyle(
+                          color: _isDark ? Colors.white : Colors.black,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: Text(
+                        _formatDateTime(snap.createdAt),
+                        style: TextStyle(
+                          color: _isDark ? Colors.grey : Colors.black54,
+                          fontSize: 12,
+                        ),
+                      ),
+                      trailing: TextButton(
+                        onPressed: () async {
+                          final confirmed = await showDialog<bool>(
+                            context: dialogCtx,
+                            builder: (confirmCtx) => AlertDialog(
+                              backgroundColor: _isDark
+                                  ? const Color(0xFF111111)
+                                  : Colors.white,
+                              title: Text(
+                                "RESTORE SNAPSHOT?",
+                                style: TextStyle(
+                                  color: _isDark ? Colors.white : Colors.black,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 16,
+                                ),
+                              ),
+                              content: Text(
+                                "Replace current ledger with \"${snap.reason}\" from ${_formatDateTime(snap.createdAt)}?\n\nYour current data will be saved as a recovery snapshot first.",
+                                style: TextStyle(
+                                  color: _isDark ? Colors.white70 : Colors.black87,
+                                ),
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () =>
+                                      Navigator.pop(confirmCtx, false),
+                                  child: const Text(
+                                    "CANCEL",
+                                    style: TextStyle(color: Colors.grey),
+                                  ),
+                                ),
+                                ElevatedButton(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: const Color(0xFFD71921),
+                                  ),
+                                  onPressed: () =>
+                                      Navigator.pop(confirmCtx, true),
+                                  child: const Text(
+                                    "RESTORE",
+                                    style: TextStyle(color: Colors.white),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (confirmed != true) return;
+                          try {
+                            await syncService.restoreSnapshot(snap.fileId);
+                            if (!mounted || !dialogCtx.mounted) return;
+                            Navigator.pop(dialogCtx);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Cloud snapshot restored!'),
+                              ),
+                            );
+                            Navigator.pop(context, true);
+                          } catch (e) {
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Restore failed: $e'),
+                                backgroundColor: const Color(0xFFD71921),
+                              ),
+                            );
+                          }
+                        },
+                        child: const Text(
+                          "RESTORE",
+                          style: TextStyle(color: Color(0xFFD71921)),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx),
+            child: const Text("CLOSE", style: TextStyle(color: Colors.grey)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buildCloudSyncSection() {
+    final syncService = widget.syncService;
+    if (syncService == null) {
+      return const [];
+    }
+
+    final status = syncService.status;
+    final bool connected = syncService.isConnected;
+
+    IconData statusIcon = Icons.cloud_outlined;
+    Color statusColor = _isDark ? Colors.white : Colors.black;
+    String statusText = 'Sync & restore automatically across devices';
+
+    if (connected) {
+      switch (status) {
+        case DriveSyncStatus.syncing:
+          statusIcon = Icons.cloud_sync_outlined;
+          statusColor = const Color(0xFFD71921);
+          statusText = 'Syncing with Google Drive...';
+        case DriveSyncStatus.synced:
+          statusIcon = Icons.cloud_done_outlined;
+          statusColor = Colors.green;
+          statusText = 'Synced • ${_formatDateTime(syncService.lastSyncedAt)}';
+        case DriveSyncStatus.pendingOffline:
+          statusIcon = Icons.cloud_upload_outlined;
+          statusColor = Colors.orange;
+          statusText = syncService.lastSyncedAt != null
+              ? 'Offline / pending • Last: ${_formatDateTime(syncService.lastSyncedAt)}'
+              : 'Offline / waiting to sync';
+        case DriveSyncStatus.error:
+          statusIcon = Icons.cloud_off;
+          statusColor = const Color(0xFFD71921);
+          statusText = syncService.lastErrorMessage ?? 'Sync error';
+        case DriveSyncStatus.disconnected:
+          break;
+      }
+    }
+
+    return [
+      const ListTile(
+        title: Text(
+          "CLOUD SYNC",
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            color: Colors.grey,
+            fontSize: 12,
+            letterSpacing: 2,
+          ),
+        ),
+      ),
+      if (!connected)
+        ListTile(
+          leading: Icon(
+            Icons.cloud_outlined,
+            color: _isDark ? Colors.white : Colors.black,
+          ),
+          title: const Text("Google Drive Sync"),
+          subtitle: Text(
+            statusText,
+            style: TextStyle(color: _isDark ? Colors.grey : Colors.black54),
+          ),
+          trailing: ElevatedButton(
+            key: const Key('settings_drive_connect_button'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFD71921),
+            ),
+            onPressed: _isConnectingDrive ? null : _handleConnectDrive,
+            child: _isConnectingDrive
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Text("CONNECT", style: TextStyle(color: Colors.white)),
+          ),
+        )
+      else ...[
+        ListTile(
+          leading: Icon(statusIcon, color: statusColor),
+          title: Text(
+            syncService.connectedEmail ?? 'Connected',
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: Text(
+            statusText,
+            style: TextStyle(
+              color: status == DriveSyncStatus.error
+                  ? const Color(0xFFD71921)
+                  : (_isDark ? Colors.grey : Colors.black54),
+            ),
+          ),
+          trailing: TextButton(
+            key: const Key('settings_drive_signout_button'),
+            onPressed: () async {
+              await syncService.signOut();
+            },
+            child: const Text(
+              "SIGN OUT",
+              style: TextStyle(color: Color(0xFFD71921)),
+            ),
+          ),
+        ),
+        SwitchListTile(
+          title: const Text("Auto-Sync"),
+          subtitle: const Text("Sync changes automatically in the background"),
+          secondary: Icon(
+            Icons.autorenew,
+            color: _isDark ? Colors.white : Colors.black,
+          ),
+          activeThumbColor: const Color(0xFFD71921),
+          value: syncService.autoSyncEnabled,
+          onChanged: (bool value) {
+            syncService.setAutoSyncEnabled(value);
+          },
+        ),
+        ListTile(
+          leading: Icon(
+            Icons.sync,
+            color: status == DriveSyncStatus.syncing
+                ? Colors.grey
+                : (_isDark ? Colors.white : Colors.black),
+          ),
+          title: const Text("Sync Now"),
+          subtitle: Text(
+            "Pull & merge latest changes from Google Drive",
+            style: TextStyle(color: _isDark ? Colors.grey : Colors.black54),
+          ),
+          enabled: status != DriveSyncStatus.syncing,
+          onTap: () async {
+            await syncService.syncNow();
+            if (!mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  syncService.status == DriveSyncStatus.synced
+                      ? 'Synced with Google Drive!'
+                      : (syncService.lastErrorMessage ?? 'Sync incomplete'),
+                ),
+                backgroundColor: syncService.status == DriveSyncStatus.error
+                    ? const Color(0xFFD71921)
+                    : null,
+              ),
+            );
+          },
+        ),
+        ListTile(
+          key: const Key('settings_drive_snapshots_tile'),
+          leading: Icon(
+            Icons.history,
+            color: _isDark ? Colors.white : Colors.black,
+          ),
+          title: const Text("Restore Cloud Snapshot"),
+          subtitle: Text(
+            "Roll back to a recent automatic recovery point",
+            style: TextStyle(color: _isDark ? Colors.grey : Colors.black54),
+          ),
+          onTap: _handleOpenSnapshots,
+        ),
+      ],
+      const Divider(),
+    ];
+  }
+
+  void _showWipeDataDialog(BuildContext context) {
+    final syncService = widget.syncService;
+    if (syncService != null && syncService.isConnected) {
+      showDialog(
+        context: context,
+        builder: (dialogCtx) => AlertDialog(
+          backgroundColor: _isDark ? const Color(0xFF111111) : Colors.white,
+          title: Text(
+            "WIPE DATA",
+            style: TextStyle(
+              color: _isDark ? Colors.white : Colors.black,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          content: Text(
+            "Google Drive sync is active (${syncService.connectedEmail}).\n\n"
+            "• This Device Only: clears local data and signs out so your cloud backup stays safe.\n"
+            "• Device + Google Drive: saves a recovery snapshot first, then wipes both local and cloud data.",
+            style: TextStyle(color: _isDark ? Colors.white70 : Colors.black87),
+          ),
+          actions: [
+            TextButton(
+              child: const Text("CANCEL", style: TextStyle(color: Colors.grey)),
+              onPressed: () => Navigator.pop(dialogCtx),
+            ),
+            TextButton(
+              child: Text(
+                "THIS DEVICE ONLY",
+                style: TextStyle(color: _isDark ? Colors.white : Colors.black),
+              ),
+              onPressed: () async {
+                await syncService.wipeLocalOnlyAndSignOut();
+                if (!dialogCtx.mounted || !context.mounted) return;
+                Navigator.pop(dialogCtx);
+                Navigator.pop(context, true);
+              },
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFD71921),
+              ),
+              child: const Text(
+                "DEVICE + GOOGLE DRIVE",
+                style: TextStyle(color: Colors.white),
+              ),
+              onPressed: () async {
+                await syncService.wipeEverywhere();
+                if (!dialogCtx.mounted || !context.mounted) return;
+                Navigator.pop(dialogCtx);
+                Navigator.pop(context, true);
+              },
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
+    showDialog(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: _isDark ? const Color(0xFF111111) : Colors.white,
+        title: Text(
+          "ARE YOU SURE?",
+          style: TextStyle(color: _isDark ? Colors.white : Colors.black),
+        ),
+        content: Text(
+          "This will wipe all data.",
+          style: TextStyle(color: _isDark ? Colors.grey : Colors.black),
+        ),
+        actions: [
+          TextButton(
+            child: const Text("CANCEL", style: TextStyle(color: Colors.grey)),
+            onPressed: () => Navigator.pop(dialogCtx),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFD71921),
+            ),
+            child: const Text("WIPE", style: TextStyle(color: Colors.white)),
+            onPressed: () async {
+              if (syncService != null) {
+                await syncService.wipeEverywhere();
+              } else {
+                await widget.storage.writeToFile([]);
+              }
+              if (!dialogCtx.mounted || !context.mounted) return;
+              Navigator.pop(dialogCtx);
+              Navigator.pop(context, true);
+            },
+          ),
+        ],
+      ),
+    );
   }
 
   void _checkForUpdates(BuildContext context) async {
@@ -277,10 +845,13 @@ class _SettingsPageState extends State<SettingsPage> {
               });
               _settingsStorage.writeAutoArchiveZeroBalance(value);
               widget.onAutoArchiveChanged?.call(value);
+              widget.syncService?.recordLocalChange(autoArchiveChanged: true);
             },
           ),
 
           const Divider(),
+
+          ..._buildCloudSyncSection(),
 
           const ListTile(
             title: Text(
@@ -333,6 +904,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 MaterialPageRoute(builder: (context) => ImportDataPage(storage: widget.storage, isDark: _isDark)),
               );
               if (imported == true && context.mounted) {
+                widget.syncService?.recordLocalChange();
                 Navigator.pop(context, true);
               }
             },
@@ -340,31 +912,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ListTile(
             leading: const Icon(Icons.delete_forever, color: Color(0xFFD71921)),
             title: const Text("Wipe Data", style: TextStyle(color: Color(0xFFD71921), fontWeight: FontWeight.bold)),
-            onTap: () {
-              showDialog(
-                context: context,
-                builder: (dialogCtx) => AlertDialog(
-                  backgroundColor: _isDark ? const Color(0xFF111111) : Colors.white,
-                  title: Text("ARE YOU SURE?", style: TextStyle(color: _isDark ? Colors.white : Colors.black)),
-                  content: Text("This will wipe all data.", style: TextStyle(color: _isDark ? Colors.grey : Colors.black)),
-                  actions: [
-                    TextButton(
-                      child: const Text("CANCEL", style: TextStyle(color: Colors.grey)),
-                      onPressed: () => Navigator.pop(dialogCtx),
-                    ),
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFD71921)),
-                      child: const Text("WIPE", style: TextStyle(color: Colors.white)),
-                      onPressed: () {
-                        widget.storage.writeToFile([]);
-                        Navigator.pop(dialogCtx);
-                        Navigator.pop(context, true);
-                      },
-                    ),
-                  ],
-                ),
-              );
-            },
+            onTap: () => _showWipeDataDialog(context),
           ),
 
           const Divider(),

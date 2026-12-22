@@ -35,6 +35,7 @@ class Friend {
   final List<Transaction> transactions;
   bool isArchived;
   bool isManuallyUnarchived;
+  DateTime updatedAt;
 
   bool get hasZeroBalance => amountOwed.abs() < 0.005;
 
@@ -93,7 +94,8 @@ class Friend {
     required this.transactions,
     this.isArchived = false,
     this.isManuallyUnarchived = false,
-  });
+    DateTime? updatedAt,
+  }) : updatedAt = updatedAt ?? DateTime.now();
 
   // Factory for creating a new friend with optional initial transaction
   factory Friend({
@@ -104,9 +106,11 @@ class Friend {
     String initialReason = '',
     bool isArchived = false,
     bool isManuallyUnarchived = false,
+    DateTime? updatedAt,
   }) {
     final hasInitialTransaction =
         initialTransaction != 0.0 || initialReason.isNotEmpty;
+    final now = updatedAt ?? DateTime.now();
     return Friend._(
       id: id,
       name: name,
@@ -114,11 +118,12 @@ class Friend {
       amountOwed: initialTransaction,
       isArchived: isArchived,
       isManuallyUnarchived: isManuallyUnarchived,
+      updatedAt: now,
       transactions: hasInitialTransaction
           ? [
               Transaction(
                 amount: initialTransaction,
-                date: DateTime.now(),
+                date: now,
                 reason: initialReason.isEmpty ? 'Initial' : initialReason,
               ),
             ]
@@ -140,6 +145,19 @@ class Friend {
     final bool parsedIsManuallyUnarchived =
         (json['isManuallyUnarchived'] as bool?) ?? false;
 
+    final rawUpdatedAt = json['updatedAt'] as String?;
+    DateTime? parsedUpdatedAt =
+        rawUpdatedAt != null ? DateTime.tryParse(rawUpdatedAt) : null;
+    if (parsedUpdatedAt == null) {
+      if (txList.isNotEmpty) {
+        parsedUpdatedAt = txList
+            .map((t) => t.updatedAt)
+            .reduce((a, b) => a.isAfter(b) ? a : b);
+      } else {
+        parsedUpdatedAt = DateTime.fromMillisecondsSinceEpoch(0);
+      }
+    }
+
     return Friend._(
       id: parsedId,
       name: parsedName,
@@ -149,7 +167,35 @@ class Friend {
       transactions: txList,
       isArchived: parsedIsArchived,
       isManuallyUnarchived: parsedIsManuallyUnarchived,
+      updatedAt: parsedUpdatedAt,
     );
+  }
+
+  Friend clone() => Friend._(
+    id: id,
+    name: name,
+    emoji: emoji,
+    amountOwed: amountOwed,
+    transactions: transactions.map((t) => t.clone()).toList(),
+    isArchived: isArchived,
+    isManuallyUnarchived: isManuallyUnarchived,
+    updatedAt: updatedAt,
+  );
+
+  void recalculateBalance() {
+    final sum = transactions.fold(0.0, (acc, tx) => acc + tx.amount);
+    amountOwed = sum.abs() < 0.005 ? 0.0 : sum;
+  }
+
+  void setArchiveState({
+    required bool archived,
+    required bool manuallyUnarchived,
+  }) {
+    if (isArchived != archived || isManuallyUnarchived != manuallyUnarchived) {
+      isArchived = archived;
+      isManuallyUnarchived = manuallyUnarchived;
+      updatedAt = DateTime.now();
+    }
   }
 
   void addTransaction(Transaction transaction) {
@@ -159,6 +205,7 @@ class Friend {
       amountOwed = 0.0;
     }
     isManuallyUnarchived = false;
+    updatedAt = DateTime.now();
   }
 
   void correctTransaction(
@@ -178,6 +225,7 @@ class Friend {
       amountOwed = 0.0;
     }
     isManuallyUnarchived = false;
+    updatedAt = DateTime.now();
   }
 
   Map<String, dynamic> toJson() => {
@@ -187,6 +235,7 @@ class Friend {
     'amountOwed': amountOwed,
     'isArchived': isArchived,
     'isManuallyUnarchived': isManuallyUnarchived,
+    'updatedAt': updatedAt.toIso8601String(),
     'transactions': transactions.map((t) => t.toJson()).toList(),
   };
 }

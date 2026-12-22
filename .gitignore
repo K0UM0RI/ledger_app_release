@@ -46,3 +46,4 @@ app.*.map.json
 
 # Local release script environment config
 scripts/.env
+/.release_cache/

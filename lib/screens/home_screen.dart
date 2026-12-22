@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/friend.dart';
+import '../services/drive_sync_service.dart';
 import '../services/storage_service.dart';
 import '../widgets/add_friend_dialog.dart';
 import 'friend_details_screen.dart';
@@ -10,6 +11,7 @@ class LedgerHome extends StatefulWidget {
   final Function(bool) onThemeChanged;
   final List<Friend>? initialFriends;
   final bool initialAutoArchive;
+  final DriveSyncService? syncService;
 
   const LedgerHome({
     super.key,
@@ -17,17 +19,20 @@ class LedgerHome extends StatefulWidget {
     required this.onThemeChanged,
     this.initialFriends,
     this.initialAutoArchive = true,
+    this.syncService,
   });
 
   @override
   State<LedgerHome> createState() => _LedgerHomeState();
 }
 
-class _LedgerHomeState extends State<LedgerHome> {
+class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
   List<Friend> _friends = [];
   List<Friend> _filteredFriends = [];
   final FriendStorage _storage = FriendStorage();
   final SettingsStorage _settingsStorage = SettingsStorage();
+  late final DriveSyncService _syncService;
+  late final bool _ownsSyncService;
   bool _isLoading = true;
   bool _autoArchiveZeroBalance = true;
   String _searchQuery = '';
@@ -40,13 +45,57 @@ class _LedgerHomeState extends State<LedgerHome> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    if (widget.syncService != null) {
+      _syncService = widget.syncService!;
+      _ownsSyncService = false;
+    } else {
+      _syncService = DriveSyncService.production(
+        friendStorage: _storage,
+        settingsStorage: _settingsStorage,
+      );
+      _ownsSyncService = true;
+    }
+    _syncService.addListener(_onSyncStateChanged);
+    _syncService.onLocalDataUpdated = _handleRemoteDataUpdated;
     _loadFromDisk();
+    if (_ownsSyncService && widget.initialFriends == null) {
+      _syncService.initialize();
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _syncService.removeListener(_onSyncStateChanged);
+    if (_syncService.onLocalDataUpdated == _handleRemoteDataUpdated) {
+      _syncService.onLocalDataUpdated = null;
+    }
+    if (_ownsSyncService) {
+      _syncService.dispose();
+    }
     _searchController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        widget.initialFriends == null &&
+        _syncService.isConnected &&
+        _syncService.autoSyncEnabled) {
+      _syncService.syncNow(isAutomatic: true);
+    }
+  }
+
+  void _onSyncStateChanged() {
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  void _handleRemoteDataUpdated() {
+    if (!mounted || widget.initialFriends != null) return;
+    _loadFromDisk();
   }
 
   void _loadFromDisk() async {
@@ -109,11 +158,20 @@ class _LedgerHomeState extends State<LedgerHome> {
     }
   }
 
-  void _saveToDisk() {
+  void _saveToDisk({
+    String? deletedFriendId,
+    bool autoArchiveChanged = false,
+  }) {
     _storage.writeToFile(_friends);
     setState(() {
       _filteredFriends = _applyFiltersAndSort(_friends);
     });
+    if (widget.initialFriends == null) {
+      _syncService.recordLocalChange(
+        deletedFriendId: deletedFriendId,
+        autoArchiveChanged: autoArchiveChanged,
+      );
+    }
   }
 
   List<Friend> _applyFiltersAndSort(List<Friend> source) {
@@ -204,7 +262,7 @@ class _LedgerHomeState extends State<LedgerHome> {
       }
     });
     _settingsStorage.writeAutoArchiveZeroBalance(value);
-    _saveToDisk();
+    _saveToDisk(autoArchiveChanged: true);
   }
 
   void _handleSettingsClick() async {
@@ -218,6 +276,7 @@ class _LedgerHomeState extends State<LedgerHome> {
           onThemeChanged: widget.onThemeChanged,
           autoArchiveZeroBalance: _autoArchiveZeroBalance,
           onAutoArchiveChanged: _handleAutoArchiveToggle,
+          syncService: _syncService,
         ),
       ),
     );
@@ -268,7 +327,7 @@ class _LedgerHomeState extends State<LedgerHome> {
               _friends.remove(friend);
               _selectedFriendIds.remove(friend.id);
             });
-            _saveToDisk();
+            _saveToDisk(deletedFriendId: friend.id);
           },
         ),
       ),
@@ -324,11 +383,15 @@ class _LedgerHomeState extends State<LedgerHome> {
 
     setState(() {
       for (final f in selectedFriends) {
-        f.isArchived = targetArchiveState;
         if (!targetArchiveState && f.hasZeroBalance) {
-          f.isManuallyUnarchived = true;
+          f.setArchiveState(archived: false, manuallyUnarchived: true);
         } else if (targetArchiveState) {
-          f.isManuallyUnarchived = false;
+          f.setArchiveState(archived: true, manuallyUnarchived: false);
+        } else {
+          f.setArchiveState(
+            archived: targetArchiveState,
+            manuallyUnarchived: f.isManuallyUnarchived,
+          );
         }
       }
       _selectedFriendIds.clear();
@@ -350,8 +413,10 @@ class _LedgerHomeState extends State<LedgerHome> {
           onPressed: () {
             setState(() {
               for (final f in selectedFriends) {
-                f.isArchived = previousArchiveState[f.id] ?? false;
-                f.isManuallyUnarchived = previousManualState[f.id] ?? false;
+                f.setArchiveState(
+                  archived: previousArchiveState[f.id] ?? false,
+                  manuallyUnarchived: previousManualState[f.id] ?? false,
+                );
               }
             });
             _saveToDisk();
@@ -454,6 +519,95 @@ class _LedgerHomeState extends State<LedgerHome> {
     );
   }
 
+  Widget _buildCloudStatusButton() {
+    final status = _syncService.status;
+    final IconData icon;
+    final Color color;
+    final String tooltip;
+
+    switch (status) {
+      case DriveSyncStatus.disconnected:
+        icon = Icons.cloud_off_outlined;
+        color = widget.isDark ? Colors.grey : Colors.grey.shade600;
+        tooltip = 'Cloud sync off — tap to set up';
+      case DriveSyncStatus.syncing:
+        icon = Icons.cloud_sync_outlined;
+        color = const Color(0xFFD71921);
+        tooltip = 'Syncing with Google Drive...';
+      case DriveSyncStatus.synced:
+        icon = Icons.cloud_done_outlined;
+        color = Colors.green;
+        tooltip = 'Synced with Google Drive — tap to sync now';
+      case DriveSyncStatus.pendingOffline:
+        icon = Icons.cloud_upload_outlined;
+        color = Colors.orange;
+        tooltip = 'Changes waiting to sync — tap to retry';
+      case DriveSyncStatus.error:
+        icon = Icons.cloud_off;
+        color = const Color(0xFFD71921);
+        tooltip = 'Sync issue — tap to open Settings';
+    }
+
+    return IconButton(
+      key: const Key('home_cloud_status_button'),
+      icon: status == DriveSyncStatus.syncing
+          ? SizedBox(
+              width: 20,
+              height: 20,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 1.8,
+                      color: Color(0xFFD71921),
+                    ),
+                  ),
+                  Icon(icon, size: 12, color: color),
+                ],
+              ),
+            )
+          : Icon(icon, size: 20, color: color),
+      tooltip: tooltip,
+      onPressed: () async {
+        if (status == DriveSyncStatus.disconnected ||
+            status == DriveSyncStatus.error ||
+            status == DriveSyncStatus.syncing) {
+          _handleSettingsClick();
+          return;
+        }
+        await _syncService.syncNow();
+        if (!mounted) return;
+        final updatedStatus = _syncService.status;
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        if (updatedStatus == DriveSyncStatus.synced) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Synced with Google Drive'),
+              duration: Duration(seconds: 2),
+            ),
+          );
+        } else if (updatedStatus == DriveSyncStatus.pendingOffline) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Offline — changes will sync when back online'),
+              duration: Duration(seconds: 2),
+            ),
+          );
+        } else if (updatedStatus == DriveSyncStatus.error) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(_syncService.lastErrorMessage ?? 'Cloud sync failed'),
+              backgroundColor: const Color(0xFFD71921),
+            ),
+          );
+        }
+      },
+    );
+  }
+
   PreferredSizeWidget _buildAppBar(int archivedCount) {
     if (_selectedFriendIds.isNotEmpty) {
       final selectedFriends = _friends
@@ -486,6 +640,7 @@ class _LedgerHomeState extends State<LedgerHome> {
     }
 
     return AppBar(
+      leading: _buildCloudStatusButton(),
       title: const Text("LEDGER"),
       actions: [
         PopupMenuButton<String>(
@@ -741,10 +896,10 @@ class _ArchivedFriendsPageState extends State<ArchivedFriendsPage> {
 
     setState(() {
       for (final f in selected) {
-        f.isArchived = false;
-        if (f.hasZeroBalance) {
-          f.isManuallyUnarchived = true;
-        }
+        f.setArchiveState(
+          archived: false,
+          manuallyUnarchived: f.hasZeroBalance ? true : f.isManuallyUnarchived,
+        );
       }
       _selectedIds.clear();
     });
@@ -763,8 +918,7 @@ class _ArchivedFriendsPageState extends State<ArchivedFriendsPage> {
           onPressed: () {
             setState(() {
               for (final f in selected) {
-                f.isArchived = true;
-                f.isManuallyUnarchived = false;
+                f.setArchiveState(archived: true, manuallyUnarchived: false);
               }
             });
             widget.onChanged();

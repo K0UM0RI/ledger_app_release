@@ -10,15 +10,15 @@ Ledger helps you easily track who owes you and who you owe with friends and fami
 
 Directly download the stable release APK:
 
-### [Download ledger-v1.4.9-arm64-v8a.apk (Recommended)](https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.4.9/ledger-v1.4.9-arm64-v8a.apk)
+### [Download ledger-v1.5.0-arm64-v8a.apk (Recommended)](https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.0/ledger-v1.5.0-arm64-v8a.apk)
 
-Need another architecture (`armeabi-v7a`, `x86_64`) or an older version? Browse **[GitHub Releases (v1.4.9)](https://github.com/K0UM0RI/ledger_app_release/releases/tag/v1.4.9)**.
+Need another architecture (`armeabi-v7a`, `x86_64`) or an older version? Browse **[GitHub Releases (v1.5.0)](https://github.com/K0UM0RI/ledger_app_release/releases/tag/v1.5.0)**.
 
 ---
 
 ## Installation Guide (Android)
 
-1. Download **[ledger-v1.4.9-arm64-v8a.apk](https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.4.9/ledger-v1.4.9-arm64-v8a.apk)** above (or choose your device architecture from [GitHub Releases](https://github.com/K0UM0RI/ledger_app_release/releases/tag/v1.4.9)).
+1. Download **[ledger-v1.5.0-arm64-v8a.apk](https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.0/ledger-v1.5.0-arm64-v8a.apk)** above (or choose your device architecture from [GitHub Releases](https://github.com/K0UM0RI/ledger_app_release/releases/tag/v1.5.0)).
 2. Open the downloaded file on your Android phone.
 3. If prompted:
    - Tap **Settings** when Android warns about installing from unknown sources.
@@ -31,7 +31,8 @@ Need another architecture (`armeabi-v7a`, `x86_64`) or an older version? Browse 
 ## Features
 
 - **Fast & Lightweight**: Clean, responsive interface with instant search.
-- **100% Offline & Private**: Zero network requests. All data stays strictly on your local device.
+- **100% Offline-First & Private**: Works completely offline with zero tracking or telemetry. Network access is used only for optional Google Drive sync and user-initiated update checks.
+- **Google Drive Cross-Device Sync (Optional)**: Automatic conflict-free two-way sync and cloud recovery snapshots stored privately in your own Google Drive hidden App Data folder.
 - **Zero Ads**: Completely distraction-free and free forever.
 - **Dark & Light Mode**: Automatically adapts or toggle your preference in Settings.
 - **PDF Statements**: Generate and share clean, paginated PDF account statements (transactions, totals, and borrowed objects) directly via standard Android share sheet.
@@ -60,7 +61,9 @@ Need another architecture (`armeabi-v7a`, `x86_64`) or an older version? Browse 
 
 ## Privacy Policy
 
-Ledger does **not** collect, store, transmit, or share any personal information. All your data resides solely in local device storage. No internet permission is requested by this app.
+Ledger works offline-first and does **not** collect, track, sell, or share any personal information. By default, all data stays strictly on your device. If you opt in to Google Drive sync (**Settings -> Cloud Sync**), data is synced directly to your own hidden Google Drive App Data folder (`drive.appdata`) with zero developer access.
+
+Read the full policy: [Privacy Policy](https://k0um0ri.github.io/ledger_app_release/privacy.html).
 
 ---
 
