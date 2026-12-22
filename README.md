@@ -10,13 +10,15 @@ Ledger helps you easily track who owes you and who you owe with friends and fami
 
 Directly download the stable release APK:
 
-### [Download ledger-v1.4.9-arm64-v8a.apk](./ledger-v1.4.9-arm64-v8a.apk)
+### [Download ledger-v1.4.9-arm64-v8a.apk (Recommended)](https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.4.9/ledger-v1.4.9-arm64-v8a.apk)
+
+Need another architecture (`armeabi-v7a`, `x86_64`) or an older version? Browse **[GitHub Releases (v1.4.9)](https://github.com/K0UM0RI/ledger_app_release/releases/tag/v1.4.9)**.
 
 ---
 
 ## Installation Guide (Android)
 
-1. Download **[ledger-v1.4.9-arm64-v8a.apk](./ledger-v1.4.9-arm64-v8a.apk)** above.
+1. Download **[ledger-v1.4.9-arm64-v8a.apk](https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.4.9/ledger-v1.4.9-arm64-v8a.apk)** above (or choose your device architecture from [GitHub Releases](https://github.com/K0UM0RI/ledger_app_release/releases/tag/v1.4.9)).
 2. Open the downloaded file on your Android phone.
 3. If prompted:
    - Tap **Settings** when Android warns about installing from unknown sources.
