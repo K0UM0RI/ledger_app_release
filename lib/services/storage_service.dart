@@ -12,6 +12,33 @@ import '../models/friend.dart';
   Used for handling asynchronous operations such as fetching data.
 */
 
+int _atomicTempSeq = 0;
+
+Future<void> _atomicWriteString(File targetFile, String contents) async {
+  final key = targetFile.path;
+  final tmpFile = File('$key.${_atomicTempSeq++}.tmp');
+  final bakFile = File('$key.bak');
+  try {
+    tmpFile.writeAsStringSync(contents, flush: true);
+    if (targetFile.existsSync()) {
+      try {
+        targetFile.copySync(bakFile.path);
+      } catch (_) {}
+    }
+    try {
+      tmpFile.renameSync(targetFile.path);
+    } on FileSystemException {
+      tmpFile.copySync(targetFile.path);
+    }
+  } finally {
+    try {
+      if (tmpFile.existsSync()) {
+        tmpFile.deleteSync();
+      }
+    } catch (_) {}
+  }
+}
+
 class FriendStorage {
   final Future<Directory> Function()? _directoryProvider;
 
@@ -43,9 +70,8 @@ class FriendStorage {
   }
 
   Future<List<Friend>> readFile() async {
+    final file = await _localFile;
     try {
-      final file = await _localFile;
-
       if (!await file.exists()) {
         return [];
       }
@@ -53,9 +79,26 @@ class FriendStorage {
       final contents = await file.readAsString();
       final List<dynamic> jsonList = jsonDecode(contents);
 
-      return jsonList.map((json) => Friend.fromJson(json)).toList();
+      return jsonList
+          .map((json) => Friend.fromJson(json as Map<String, dynamic>))
+          .toList();
     } catch (e) {
       await _appendErrorLog('FriendStorage.readFile', e);
+      // Recover automatically from the last known good backup file.
+      final bakFile = File('${file.path}.bak');
+      try {
+        if (await bakFile.exists()) {
+          final bakContents = await bakFile.readAsString();
+          final List<dynamic> bakList = jsonDecode(bakContents);
+          final recovered = bakList
+              .map((json) => Friend.fromJson(json as Map<String, dynamic>))
+              .toList();
+          await _atomicWriteString(file, bakContents);
+          return recovered;
+        }
+      } catch (bakError) {
+        await _appendErrorLog('FriendStorage.readFile.bakRecovery', bakError);
+      }
       return [];
     }
   }
@@ -64,7 +107,8 @@ class FriendStorage {
     try {
       final file = await _localFile;
       String jsonString = jsonEncode(friends.map((f) => f.toJson()).toList());
-      return file.writeAsString(jsonString);
+      await _atomicWriteString(file, jsonString);
+      return file;
     } catch (e) {
       await _appendErrorLog('FriendStorage.writeToFile', e);
       rethrow;
@@ -198,8 +242,8 @@ class SettingsStorage {
   }
 
   Future<Map<String, dynamic>> _readSettingsMap() async {
+    final file = await _localFile;
     try {
-      final file = await _localFile;
       if (!await file.exists()) return {};
 
       final contents = await file.readAsString();
@@ -210,6 +254,19 @@ class SettingsStorage {
       return {};
     } catch (e) {
       await _appendErrorLog('SettingsStorage._readSettingsMap', e);
+      final bakFile = File('${file.path}.bak');
+      try {
+        if (await bakFile.exists()) {
+          final bakContents = await bakFile.readAsString();
+          final decoded = jsonDecode(bakContents);
+          if (decoded is Map<String, dynamic>) {
+            await _atomicWriteString(file, bakContents);
+            return decoded;
+          }
+        }
+      } catch (bakError) {
+        await _appendErrorLog('SettingsStorage._readSettingsMap.bak', bakError);
+      }
       return {};
     }
   }
@@ -226,7 +283,7 @@ class SettingsStorage {
       final map = await _readSettingsMap();
       map['isDark'] = isDark;
       final file = await _localFile;
-      await file.writeAsString(jsonEncode(map));
+      await _atomicWriteString(file, jsonEncode(map));
     } catch (e) {
       await _appendErrorLog('SettingsStorage.writeDarkMode', e);
     }
@@ -244,7 +301,7 @@ class SettingsStorage {
       final map = await _readSettingsMap();
       map['autoArchiveZeroBalance'] = autoArchive;
       final file = await _localFile;
-      await file.writeAsString(jsonEncode(map));
+      await _atomicWriteString(file, jsonEncode(map));
     } catch (e) {
       await _appendErrorLog('SettingsStorage.writeAutoArchiveZeroBalance', e);
     }
@@ -257,6 +314,7 @@ class SyncMetadata {
   final bool hasCompletedInitialSync;
   final bool hasPendingLocalChanges;
   final DateTime? lastSyncedAt;
+  final DateTime? lastRemoteModifiedTime;
   final DateTime? lastSnapshotAt;
   final DateTime? autoArchiveUpdatedAt;
   final Map<String, DateTime> deletedFriends;
@@ -267,6 +325,7 @@ class SyncMetadata {
     this.hasCompletedInitialSync = false,
     this.hasPendingLocalChanges = false,
     this.lastSyncedAt,
+    this.lastRemoteModifiedTime,
     this.lastSnapshotAt,
     this.autoArchiveUpdatedAt,
     this.deletedFriends = const {},
@@ -280,6 +339,8 @@ class SyncMetadata {
     bool? hasPendingLocalChanges,
     DateTime? lastSyncedAt,
     bool clearLastSyncedAt = false,
+    DateTime? lastRemoteModifiedTime,
+    bool clearLastRemoteModifiedTime = false,
     DateTime? lastSnapshotAt,
     bool clearLastSnapshotAt = false,
     DateTime? autoArchiveUpdatedAt,
@@ -298,6 +359,9 @@ class SyncMetadata {
       lastSyncedAt: clearLastSyncedAt
           ? null
           : (lastSyncedAt ?? this.lastSyncedAt),
+      lastRemoteModifiedTime: clearLastRemoteModifiedTime
+          ? null
+          : (lastRemoteModifiedTime ?? this.lastRemoteModifiedTime),
       lastSnapshotAt: clearLastSnapshotAt
           ? null
           : (lastSnapshotAt ?? this.lastSnapshotAt),
@@ -314,6 +378,8 @@ class SyncMetadata {
     'hasCompletedInitialSync': hasCompletedInitialSync,
     'hasPendingLocalChanges': hasPendingLocalChanges,
     if (lastSyncedAt != null) 'lastSyncedAt': lastSyncedAt!.toIso8601String(),
+    if (lastRemoteModifiedTime != null)
+      'lastRemoteModifiedTime': lastRemoteModifiedTime!.toIso8601String(),
     if (lastSnapshotAt != null)
       'lastSnapshotAt': lastSnapshotAt!.toIso8601String(),
     if (autoArchiveUpdatedAt != null)
@@ -356,6 +422,7 @@ class SyncMetadata {
       hasPendingLocalChanges:
           (json['hasPendingLocalChanges'] as bool?) ?? false,
       lastSyncedAt: parseDate(json['lastSyncedAt']),
+      lastRemoteModifiedTime: parseDate(json['lastRemoteModifiedTime']),
       lastSnapshotAt: parseDate(json['lastSnapshotAt']),
       autoArchiveUpdatedAt: parseDate(json['autoArchiveUpdatedAt']),
       deletedFriends: parsedDeleted,
@@ -389,8 +456,8 @@ class SyncMetadataStorage {
   }
 
   Future<SyncMetadata> read() async {
+    final file = await _localFile;
     try {
-      final file = await _localFile;
       if (!await file.exists()) {
         return const SyncMetadata();
       }
@@ -405,6 +472,22 @@ class SyncMetadataStorage {
       return const SyncMetadata();
     } catch (e) {
       await _appendErrorLog('SyncMetadataStorage.read', e);
+      final bakFile = File('${file.path}.bak');
+      try {
+        if (await bakFile.exists()) {
+          final bakContents = await bakFile.readAsString();
+          final decoded = jsonDecode(bakContents);
+          if (decoded is Map) {
+            final recovered = SyncMetadata.fromJson(
+              Map<String, dynamic>.from(decoded),
+            );
+            await _atomicWriteString(file, bakContents);
+            return recovered;
+          }
+        }
+      } catch (bakError) {
+        await _appendErrorLog('SyncMetadataStorage.read.bak', bakError);
+      }
       return const SyncMetadata();
     }
   }
@@ -412,7 +495,7 @@ class SyncMetadataStorage {
   Future<void> write(SyncMetadata metadata) async {
     try {
       final file = await _localFile;
-      await file.writeAsString(jsonEncode(metadata.toJson()), flush: true);
+      await _atomicWriteString(file, jsonEncode(metadata.toJson()));
     } catch (e) {
       await _appendErrorLog('SyncMetadataStorage.write', e);
       rethrow;

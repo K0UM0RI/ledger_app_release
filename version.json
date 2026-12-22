@@ -1,49 +1,49 @@
 {
-    "version":  "1.5.0",
-    "buildNumber":  1014,
-    "downloadUrl":  "https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.0/ledger-v1.5.0-arm64-v8a.apk",
-    "releaseNotes":  "Added Google Drive cross-device sync and cloud restore (hidden App Data folder), conflict-free multi-device merge, rolling cloud recovery snapshots, Home cloud status icon, and dual-mode Wipe Data protection.",
+    "version":  "1.5.1",
+    "buildNumber":  1015,
+    "downloadUrl":  "https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.1/ledger-v1.5.1-arm64-v8a.apk",
+    "releaseNotes":  "Simplified Settings and settled cycle views, optimized Google Drive sync (skips unchanged checks/downloads/uploads and auto-merges on connect), added atomic crash-safe storage recovery, moved Delete Friend into menu with balance warning and 5s Undo, and removed destructive Wipe/Import clutter.",
     "apks":  {
                  "arm64-v8a":  {
-                                   "url":  "https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.0/ledger-v1.5.0-arm64-v8a.apk",
-                                   "sha256":  "ffa41de162bb8001559acd83d039282e722fcac87e9e05376818736f6614c5ae",
-                                   "size":  18569867
+                                   "url":  "https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.1/ledger-v1.5.1-arm64-v8a.apk",
+                                   "sha256":  "3301996c7499c5c69cfc2deb86263a9b514c5fe1cce8775a7814383f45a284e9",
+                                   "size":  18569615
                                },
                  "armeabi-v7a":  {
-                                     "url":  "https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.0/ledger-v1.5.0-armeabi-v7a.apk",
-                                     "sha256":  "8e6a230119f6d78f0cfdf79b3f2a69ac562703cfeccdcad3ce607841e4d842ea",
-                                     "size":  16295607
+                                     "url":  "https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.1/ledger-v1.5.1-armeabi-v7a.apk",
+                                     "sha256":  "bfba4e1c8c2266dc6835f796cd8d7c70f963928c0d78ac3ba859e5b63a854818",
+                                     "size":  16262587
                                  },
                  "x86_64":  {
-                                "url":  "https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.0/ledger-v1.5.0-x86_64.apk",
-                                "sha256":  "a7e9eb66e1d9053bcf3932212eb9cb8074dc1db110cf20737b30fe97d62eb150",
-                                "size":  20003021
+                                "url":  "https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.1/ledger-v1.5.1-x86_64.apk",
+                                "sha256":  "d12a7d5508a17a4cf8953e238875d36b910f3e428c397047b8175ed58ccc276d",
+                                "size":  20002769
                             }
              },
     "patches":  [
                     {
                         "abi":  "arm64-v8a",
-                        "fromVersion":  "1.4.9",
-                        "baseSha256":  "d5ebcba51cf9608d6429d0c6756b78e085ddf78149376e092414190d6cd82c9e",
-                        "targetSha256":  "ffa41de162bb8001559acd83d039282e722fcac87e9e05376818736f6614c5ae",
-                        "url":  "https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.0/ledger-patch-v1.4.9-to-v1.5.0-arm64-v8a.ldgpatch",
-                        "size":  2750653
+                        "fromVersion":  "1.5.0",
+                        "baseSha256":  "ffa41de162bb8001559acd83d039282e722fcac87e9e05376818736f6614c5ae",
+                        "targetSha256":  "3301996c7499c5c69cfc2deb86263a9b514c5fe1cce8775a7814383f45a284e9",
+                        "url":  "https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.1/ledger-patch-v1.5.0-to-v1.5.1-arm64-v8a.ldgpatch",
+                        "size":  1883993
                     },
                     {
                         "abi":  "armeabi-v7a",
-                        "fromVersion":  "1.4.9",
-                        "baseSha256":  "f7b2fe2481778167eb6b938f46a12c2a41c181b5ba1e7fec3ac52df1f1889e61",
-                        "targetSha256":  "8e6a230119f6d78f0cfdf79b3f2a69ac562703cfeccdcad3ce607841e4d842ea",
-                        "url":  "https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.0/ledger-patch-v1.4.9-to-v1.5.0-armeabi-v7a.ldgpatch",
-                        "size":  2940602
+                        "fromVersion":  "1.5.0",
+                        "baseSha256":  "8e6a230119f6d78f0cfdf79b3f2a69ac562703cfeccdcad3ce607841e4d842ea",
+                        "targetSha256":  "bfba4e1c8c2266dc6835f796cd8d7c70f963928c0d78ac3ba859e5b63a854818",
+                        "url":  "https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.1/ledger-patch-v1.5.0-to-v1.5.1-armeabi-v7a.ldgpatch",
+                        "size":  2047635
                     },
                     {
                         "abi":  "x86_64",
-                        "fromVersion":  "1.4.9",
-                        "baseSha256":  "4da5ea87400aabb7b84142d4a777f0e20198a1a92fbe83b046237bbef1890354",
-                        "targetSha256":  "a7e9eb66e1d9053bcf3932212eb9cb8074dc1db110cf20737b30fe97d62eb150",
-                        "url":  "https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.0/ledger-patch-v1.4.9-to-v1.5.0-x86_64.ldgpatch",
-                        "size":  2779369
+                        "fromVersion":  "1.5.0",
+                        "baseSha256":  "a7e9eb66e1d9053bcf3932212eb9cb8074dc1db110cf20737b30fe97d62eb150",
+                        "targetSha256":  "d12a7d5508a17a4cf8953e238875d36b910f3e428c397047b8175ed58ccc276d",
+                        "url":  "https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.1/ledger-patch-v1.5.0-to-v1.5.1-x86_64.ldgpatch",
+                        "size":  1899762
                     }
                 ]
 }

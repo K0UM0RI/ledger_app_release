@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import '../models/friend.dart';
 import '../services/drive_sync_service.dart';
 import '../services/storage_service.dart';
 import '../services/update_service.dart';
@@ -12,8 +11,6 @@ class SettingsPage extends StatefulWidget {
   final FriendStorage storage;
   final bool isDark;
   final Function(bool) onThemeChanged;
-  final bool autoArchiveZeroBalance;
-  final Function(bool)? onAutoArchiveChanged;
   final DriveSyncService? syncService;
 
   const SettingsPage({
@@ -21,8 +18,6 @@ class SettingsPage extends StatefulWidget {
     required this.storage,
     required this.isDark,
     required this.onThemeChanged,
-    this.autoArchiveZeroBalance = true,
-    this.onAutoArchiveChanged,
     this.syncService,
   });
 
@@ -32,15 +27,12 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   late bool _isDark;
-  late bool _autoArchiveZeroBalance;
-  final SettingsStorage _settingsStorage = SettingsStorage();
   bool _isConnectingDrive = false;
 
   @override
   void initState() {
     super.initState();
     _isDark = widget.isDark;
-    _autoArchiveZeroBalance = widget.autoArchiveZeroBalance;
     widget.syncService?.addListener(_onSyncChanged);
   }
 
@@ -75,77 +67,13 @@ class _SettingsPageState extends State<SettingsPage> {
     return '$y-$m-$d $h:$min';
   }
 
-  Future<FirstSyncChoice> _showFirstSyncConflictDialog(
-    FirstSyncPromptInfo info,
-  ) async {
-    final result = await showDialog<FirstSyncChoice>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogCtx) => AlertDialog(
-        backgroundColor: _isDark ? const Color(0xFF111111) : Colors.white,
-        title: Text(
-          "EXISTING DATA FOUND",
-          style: TextStyle(
-            color: _isDark ? Colors.white : Colors.black,
-            fontWeight: FontWeight.bold,
-            fontSize: 16,
-          ),
-        ),
-        content: Text(
-          "Both this device and Google Drive already have ledger data.\n\n"
-          "• This device: ${info.localFriendCount} friend(s), ${info.localTxCount} transaction(s)\n"
-          "• Google Drive: ${info.remoteFriendCount} friend(s), ${info.remoteTxCount} transaction(s)\n"
-          "  (Last updated: ${_formatDateTime(info.remoteUpdatedAt)})\n\n"
-          "Choose how to link them (a recovery snapshot is saved before overwriting):",
-          style: TextStyle(
-            color: _isDark ? Colors.white70 : Colors.black87,
-            fontSize: 13,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogCtx, FirstSyncChoice.cancel),
-            child: const Text("CANCEL", style: TextStyle(color: Colors.grey)),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogCtx, FirstSyncChoice.useLocal),
-            child: Text(
-              "USE THIS DEVICE",
-              style: TextStyle(color: _isDark ? Colors.white : Colors.black),
-            ),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogCtx, FirstSyncChoice.useRemote),
-            child: Text(
-              "USE CLOUD",
-              style: TextStyle(color: _isDark ? Colors.white : Colors.black),
-            ),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFD71921),
-            ),
-            onPressed: () => Navigator.pop(dialogCtx, FirstSyncChoice.merge),
-            child: const Text(
-              "MERGE BOTH",
-              style: TextStyle(color: Colors.white),
-            ),
-          ),
-        ],
-      ),
-    );
-    return result ?? FirstSyncChoice.cancel;
-  }
-
   Future<void> _handleConnectDrive() async {
     final syncService = widget.syncService;
     if (syncService == null || _isConnectingDrive) return;
 
     setState(() => _isConnectingDrive = true);
     try {
-      final connected = await syncService.connectAccount(
-        onFirstSyncConflict: _showFirstSyncConflictDialog,
-      );
+      final connected = await syncService.connectAccount();
       if (!mounted) return;
       if (connected) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -356,7 +284,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
     IconData statusIcon = Icons.cloud_outlined;
     Color statusColor = _isDark ? Colors.white : Colors.black;
-    String statusText = 'Sync & restore automatically across devices';
+    String statusText = '';
 
     if (connected) {
       switch (status) {
@@ -402,10 +330,6 @@ class _SettingsPageState extends State<SettingsPage> {
             color: _isDark ? Colors.white : Colors.black,
           ),
           title: const Text("Google Drive Sync"),
-          subtitle: Text(
-            statusText,
-            style: TextStyle(color: _isDark ? Colors.grey : Colors.black54),
-          ),
           trailing: ElevatedButton(
             key: const Key('settings_drive_connect_button'),
             style: ElevatedButton.styleFrom(
@@ -441,9 +365,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           trailing: TextButton(
             key: const Key('settings_drive_signout_button'),
-            onPressed: () async {
-              await syncService.signOut();
-            },
+            onPressed: () => _handleSignOut(syncService),
             child: const Text(
               "SIGN OUT",
               style: TextStyle(color: Color(0xFFD71921)),
@@ -452,7 +374,6 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         SwitchListTile(
           title: const Text("Auto-Sync"),
-          subtitle: const Text("Sync changes automatically in the background"),
           secondary: Icon(
             Icons.autorenew,
             color: _isDark ? Colors.white : Colors.black,
@@ -463,148 +384,116 @@ class _SettingsPageState extends State<SettingsPage> {
             syncService.setAutoSyncEnabled(value);
           },
         ),
-        ListTile(
-          leading: Icon(
-            Icons.sync,
-            color: status == DriveSyncStatus.syncing
-                ? Colors.grey
-                : (_isDark ? Colors.white : Colors.black),
-          ),
-          title: const Text("Sync Now"),
-          subtitle: Text(
-            "Pull & merge latest changes from Google Drive",
-            style: TextStyle(color: _isDark ? Colors.grey : Colors.black54),
-          ),
-          enabled: status != DriveSyncStatus.syncing,
-          onTap: () async {
-            await syncService.syncNow();
-            if (!mounted) return;
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  syncService.status == DriveSyncStatus.synced
-                      ? 'Synced with Google Drive!'
-                      : (syncService.lastErrorMessage ?? 'Sync incomplete'),
+        if (!syncService.autoSyncEnabled)
+          ListTile(
+            leading: Icon(
+              Icons.sync,
+              color: status == DriveSyncStatus.syncing
+                  ? Colors.grey
+                  : (_isDark ? Colors.white : Colors.black),
+            ),
+            title: const Text("Sync Now"),
+            enabled: status != DriveSyncStatus.syncing,
+            onTap: () async {
+              await syncService.syncNow();
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    syncService.status == DriveSyncStatus.synced
+                        ? 'Synced with Google Drive!'
+                        : (syncService.lastErrorMessage ?? 'Sync incomplete'),
+                  ),
+                  backgroundColor: syncService.status == DriveSyncStatus.error
+                      ? const Color(0xFFD71921)
+                      : null,
                 ),
-                backgroundColor: syncService.status == DriveSyncStatus.error
-                    ? const Color(0xFFD71921)
-                    : null,
-              ),
-            );
-          },
-        ),
-        ListTile(
-          key: const Key('settings_drive_snapshots_tile'),
-          leading: Icon(
-            Icons.history,
-            color: _isDark ? Colors.white : Colors.black,
+              );
+            },
           ),
-          title: const Text("Restore Cloud Snapshot"),
-          subtitle: Text(
-            "Roll back to a recent automatic recovery point",
-            style: TextStyle(color: _isDark ? Colors.grey : Colors.black54),
+        if (syncService.connectedEmail?.toLowerCase() ==
+            'gadarizakaria@gmail.com')
+          ListTile(
+            key: const Key('settings_drive_snapshots_tile'),
+            leading: Icon(
+              Icons.history,
+              color: _isDark ? Colors.white : Colors.black,
+            ),
+            title: const Text("Restore Cloud Snapshot"),
+            onTap: _handleOpenSnapshots,
           ),
-          onTap: _handleOpenSnapshots,
-        ),
       ],
       const Divider(),
     ];
   }
 
-  void _showWipeDataDialog(BuildContext context) {
-    final syncService = widget.syncService;
-    if (syncService != null && syncService.isConnected) {
-      showDialog(
-        context: context,
-        builder: (dialogCtx) => AlertDialog(
-          backgroundColor: _isDark ? const Color(0xFF111111) : Colors.white,
-          title: Text(
-            "WIPE DATA",
-            style: TextStyle(
-              color: _isDark ? Colors.white : Colors.black,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          content: Text(
-            "Google Drive sync is active (${syncService.connectedEmail}).\n\n"
-            "• This Device Only: clears local data and signs out so your cloud backup stays safe.\n"
-            "• Device + Google Drive: saves a recovery snapshot first, then wipes both local and cloud data.",
-            style: TextStyle(color: _isDark ? Colors.white70 : Colors.black87),
-          ),
-          actions: [
-            TextButton(
-              child: const Text("CANCEL", style: TextStyle(color: Colors.grey)),
-              onPressed: () => Navigator.pop(dialogCtx),
-            ),
-            TextButton(
-              child: Text(
-                "THIS DEVICE ONLY",
-                style: TextStyle(color: _isDark ? Colors.white : Colors.black),
-              ),
-              onPressed: () async {
-                await syncService.wipeLocalOnlyAndSignOut();
-                if (!dialogCtx.mounted || !context.mounted) return;
-                Navigator.pop(dialogCtx);
-                Navigator.pop(context, true);
-              },
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFD71921),
-              ),
-              child: const Text(
-                "DEVICE + GOOGLE DRIVE",
-                style: TextStyle(color: Colors.white),
-              ),
-              onPressed: () async {
-                await syncService.wipeEverywhere();
-                if (!dialogCtx.mounted || !context.mounted) return;
-                Navigator.pop(dialogCtx);
-                Navigator.pop(context, true);
-              },
-            ),
-          ],
-        ),
-      );
+  Future<void> _handleSignOut(DriveSyncService syncService) async {
+    if (!syncService.hasPendingLocalChanges) {
+      await syncService.signOut();
       return;
     }
 
-    showDialog(
+    final action = await showDialog<String>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
         backgroundColor: _isDark ? const Color(0xFF111111) : Colors.white,
         title: Text(
-          "ARE YOU SURE?",
-          style: TextStyle(color: _isDark ? Colors.white : Colors.black),
+          "UNSYNCED CHANGES",
+          style: TextStyle(
+            color: _isDark ? Colors.white : Colors.black,
+            fontWeight: FontWeight.bold,
+            fontSize: 16,
+          ),
         ),
         content: Text(
-          "This will wipe all data.",
-          style: TextStyle(color: _isDark ? Colors.grey : Colors.black),
+          "You have changes on this device that haven't been synced to Google Drive yet. "
+          "Signing out now leaves them on this phone without backing them up online.",
+          style: TextStyle(
+            color: _isDark ? Colors.white70 : Colors.black87,
+          ),
         ),
         actions: [
           TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, 'cancel'),
             child: const Text("CANCEL", style: TextStyle(color: Colors.grey)),
-            onPressed: () => Navigator.pop(dialogCtx),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, 'signout'),
+            child: Text(
+              "SIGN OUT ANYWAY",
+              style: TextStyle(color: _isDark ? Colors.white : Colors.black),
+            ),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFFD71921),
             ),
-            child: const Text("WIPE", style: TextStyle(color: Colors.white)),
-            onPressed: () async {
-              if (syncService != null) {
-                await syncService.wipeEverywhere();
-              } else {
-                await widget.storage.writeToFile([]);
-              }
-              if (!dialogCtx.mounted || !context.mounted) return;
-              Navigator.pop(dialogCtx);
-              Navigator.pop(context, true);
-            },
+            onPressed: () => Navigator.pop(dialogCtx, 'sync_signout'),
+            child: const Text(
+              "SYNC & SIGN OUT",
+              style: TextStyle(color: Colors.white),
+            ),
           ),
         ],
       ),
     );
+
+    if (action == 'signout') {
+      await syncService.signOut();
+    } else if (action == 'sync_signout') {
+      await syncService.syncNow();
+      if (!mounted) return;
+      if (!syncService.hasPendingLocalChanges) {
+        await syncService.signOut();
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not sync changes — still signed in.'),
+            backgroundColor: Color(0xFFD71921),
+          ),
+        );
+      }
+    }
   }
 
   void _checkForUpdates(BuildContext context) async {
@@ -684,45 +573,6 @@ class _SettingsPageState extends State<SettingsPage> {
                     color: _isDark ? Colors.white : Colors.black,
                   ),
                 ),
-                if (updateInfo.hasDeltaPatch || updateInfo.fullApkSizeBytes != null) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: updateInfo.hasDeltaPatch
-                          ? Colors.green.withValues(alpha: 0.14)
-                          : (_isDark ? Colors.white10 : Colors.black12),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          updateInfo.hasDeltaPatch ? Icons.bolt : Icons.download_outlined,
-                          size: 15,
-                          color: updateInfo.hasDeltaPatch ? Colors.green : Colors.grey,
-                        ),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            updateInfo.hasDeltaPatch
-                                ? "Delta patch: ${UpdateInfo.formatBytes(updateInfo.deltaPatchSizeBytes ?? 0)}"
-                                    "${updateInfo.savedBytes != null ? ' (saves ${UpdateInfo.formatBytes(updateInfo.savedBytes!)})' : ''}"
-                                : "Split APK${updateInfo.selectedAbi.isNotEmpty ? ' (${updateInfo.selectedAbi})' : ''}: "
-                                    "${UpdateInfo.formatBytes(updateInfo.fullApkSizeBytes!)}",
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: updateInfo.hasDeltaPatch
-                                  ? Colors.green
-                                  : (_isDark ? Colors.white70 : Colors.black87),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
                 const SizedBox(height: 12),
                 const Text(
                   "Release Notes:",
@@ -806,8 +656,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
           SwitchListTile(
-            title: const Text("Nothing Dark Mode"),
-            subtitle: const Text("Monochrome with Red Accents"),
+            title: const Text("Dark Mode"),
             secondary: Icon(Icons.dark_mode, color: _isDark ? Colors.white : Colors.black),
             activeThumbColor: const Color(0xFFD71921),
             value: _isDark,
@@ -816,36 +665,6 @@ class _SettingsPageState extends State<SettingsPage> {
                 _isDark = value;
               });
               widget.onThemeChanged(value);
-            },
-          ),
-
-          const Divider(),
-
-          // --- ARCHIVE SECTION ---
-          const ListTile(
-            title: Text(
-              "ARCHIVE",
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                color: Colors.grey,
-                fontSize: 12,
-                letterSpacing: 2,
-              ),
-            ),
-          ),
-          SwitchListTile(
-            title: const Text("Auto-Archive 0 Balance"),
-            subtitle: const Text("Automatically archive friends with 0.00 MAD balance"),
-            secondary: Icon(Icons.archive_outlined, color: _isDark ? Colors.white : Colors.black),
-            activeThumbColor: const Color(0xFFD71921),
-            value: _autoArchiveZeroBalance,
-            onChanged: (bool value) {
-              setState(() {
-                _autoArchiveZeroBalance = value;
-              });
-              _settingsStorage.writeAutoArchiveZeroBalance(value);
-              widget.onAutoArchiveChanged?.call(value);
-              widget.syncService?.recordLocalChange(autoArchiveChanged: true);
             },
           ),
 
@@ -868,51 +687,6 @@ class _SettingsPageState extends State<SettingsPage> {
             leading: const Icon(Icons.info_outline, color: Color(0xFFD71921)),
             title: const Text("Made by"),
             subtitle: Text("koumori@bat", style: TextStyle(color: _isDark ? Colors.grey : Colors.black87)),
-          ),
-
-          const Divider(),
-
-          const ListTile(
-            title: Text(
-              "DATA",
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                color: Colors.grey,
-                fontSize: 12,
-                letterSpacing: 2,
-              ),
-            ),
-          ),
-          ListTile(
-            leading: Icon(Icons.ios_share, color: _isDark ? Colors.white : Colors.black),
-            title: const Text("Export Data"),
-            subtitle: Text("Open copyable text", style: TextStyle(color: _isDark ? Colors.grey : Colors.black54)),
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => ExportDataPage(storage: widget.storage, isDark: _isDark)),
-              );
-            },
-          ),
-          ListTile(
-            leading: Icon(Icons.download_for_offline, color: _isDark ? Colors.white : Colors.black),
-            title: const Text("Import Data"),
-            subtitle: Text("Paste backup text to restore data", style: TextStyle(color: _isDark ? Colors.grey : Colors.black54)),
-            onTap: () async {
-              final bool? imported = await Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => ImportDataPage(storage: widget.storage, isDark: _isDark)),
-              );
-              if (imported == true && context.mounted) {
-                widget.syncService?.recordLocalChange();
-                Navigator.pop(context, true);
-              }
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.delete_forever, color: Color(0xFFD71921)),
-            title: const Text("Wipe Data", style: TextStyle(color: Color(0xFFD71921), fontWeight: FontWeight.bold)),
-            onTap: () => _showWipeDataDialog(context),
           ),
 
           const Divider(),
@@ -954,8 +728,20 @@ class _SettingsPageState extends State<SettingsPage> {
           ListTile(
             leading: Icon(Icons.system_update_alt, color: _isDark ? Colors.white : Colors.black),
             title: const Text("Check for Updates"),
-            subtitle: Text("Fetch latest release from GitHub", style: TextStyle(color: _isDark ? Colors.grey : Colors.black54)),
             onTap: () => _checkForUpdates(context),
+          ),
+          ListTile(
+            key: const Key('settings_view_data_tile'),
+            leading: Icon(Icons.data_object, color: _isDark ? Colors.white : Colors.black),
+            title: const Text("View Data"),
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => ExportDataPage(storage: widget.storage, isDark: _isDark),
+                ),
+              );
+            },
           ),
         ],
       ),
@@ -963,7 +749,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 }
 
-class ExportDataPage extends StatelessWidget {
+class ExportDataPage extends StatefulWidget {
   final FriendStorage storage;
   final bool isDark;
 
@@ -973,18 +759,32 @@ class ExportDataPage extends StatelessWidget {
     required this.isDark,
   });
 
+  @override
+  State<ExportDataPage> createState() => _ExportDataPageState();
+}
+
+class _ExportDataPageState extends State<ExportDataPage> {
+  late final Future<String> _exportFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _exportFuture = _buildExportJson();
+  }
+
   Future<String> _buildExportJson() async {
-    final friends = await storage.readFile();
+    final friends = await widget.storage.readFile();
     final data = friends.map((f) => f.toJson()).toList();
     return const JsonEncoder.withIndent('  ').convert(data);
   }
 
   @override
   Widget build(BuildContext context) {
+    final isDark = widget.isDark;
     return Scaffold(
-      appBar: AppBar(title: const Text("EXPORT DATA")),
+      appBar: AppBar(title: const Text("VIEW DATA")),
       body: FutureBuilder<String>(
-        future: _buildExportJson(),
+        future: _exportFuture,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator(color: Color(0xFFD71921)));
@@ -1057,276 +857,6 @@ class ExportDataPage extends StatelessWidget {
             ],
           );
         },
-      ),
-    );
-  }
-}
-
-class ImportDataPage extends StatefulWidget {
-  final FriendStorage storage;
-  final bool isDark;
-
-  const ImportDataPage({
-    super.key,
-    required this.storage,
-    required this.isDark,
-  });
-
-  @override
-  State<ImportDataPage> createState() => _ImportDataPageState();
-}
-
-class _ImportDataPageState extends State<ImportDataPage> {
-  final TextEditingController _jsonController = TextEditingController();
-  bool _mergeMode = false;
-  List<Friend>? _parsedFriends;
-  String? _errorMessage;
-
-  @override
-  void initState() {
-    super.initState();
-    _jsonController.addListener(_validateInput);
-  }
-
-  @override
-  void dispose() {
-    _jsonController.removeListener(_validateInput);
-    _jsonController.dispose();
-    super.dispose();
-  }
-
-  void _validateInput() {
-    final text = _jsonController.text.trim();
-    if (text.isEmpty) {
-      setState(() {
-        _parsedFriends = null;
-        _errorMessage = null;
-      });
-      return;
-    }
-
-    try {
-      final friends = FriendStorage.parseBackupJson(text);
-      setState(() {
-        _parsedFriends = friends;
-        _errorMessage = null;
-      });
-    } catch (e) {
-      setState(() {
-        _parsedFriends = null;
-        _errorMessage = e is FormatException ? e.message : 'Invalid backup JSON format.';
-      });
-    }
-  }
-
-  Future<void> _pasteFromClipboard() async {
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
-    if (!mounted) return;
-    if (data != null && data.text != null && data.text!.isNotEmpty) {
-      _jsonController.text = data.text!;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Pasted text from clipboard.')),
-      );
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Clipboard is empty.')),
-      );
-    }
-  }
-
-  void _performImport() {
-    if (_parsedFriends == null || _parsedFriends!.isEmpty) return;
-
-    final friendCount = _parsedFriends!.length;
-    final totalTx = _parsedFriends!.fold<int>(0, (sum, f) => sum + f.transactions.length);
-    final modeText = _mergeMode ? 'Merge with existing data' : 'Replace all existing data';
-
-    showDialog(
-      context: context,
-      builder: (dialogCtx) => AlertDialog(
-        backgroundColor: widget.isDark ? const Color(0xFF111111) : Colors.white,
-        title: Text(
-          "CONFIRM IMPORT",
-          style: TextStyle(color: widget.isDark ? Colors.white : Colors.black, fontWeight: FontWeight.bold),
-        ),
-        content: Text(
-          "Import $friendCount friend(s) ($totalTx transactions)?\n\nMode: $modeText",
-          style: TextStyle(color: widget.isDark ? Colors.grey : Colors.black87),
-        ),
-        actions: [
-          TextButton(
-            child: const Text("CANCEL", style: TextStyle(color: Colors.grey)),
-            onPressed: () => Navigator.pop(dialogCtx),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFD71921)),
-            child: const Text("IMPORT", style: TextStyle(color: Colors.white)),
-            onPressed: () async {
-              Navigator.pop(dialogCtx);
-              try {
-                await widget.storage.importBackupJson(_jsonController.text, merge: _mergeMode);
-                if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Successfully imported $friendCount friend(s)!')),
-                );
-                Navigator.pop(context, true);
-              } catch (e) {
-                if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Import failed: $e'), backgroundColor: Colors.red),
-                );
-              }
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final int totalTxCount = _parsedFriends?.fold<int>(0, (sum, f) => sum + f.transactions.length) ?? 0;
-
-    return Scaffold(
-      appBar: AppBar(title: const Text("IMPORT DATA")),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              "Paste your JSON backup text below to restore friends and transactions from an old device.",
-              style: TextStyle(color: widget.isDark ? Colors.grey : Colors.black54),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFD71921)),
-                  onPressed: _pasteFromClipboard,
-                  icon: const Icon(Icons.paste, color: Colors.white),
-                  label: const Text("PASTE FROM CLIPBOARD", style: TextStyle(color: Colors.white)),
-                ),
-                const SizedBox(width: 12),
-                if (_jsonController.text.isNotEmpty)
-                  OutlinedButton(
-                    onPressed: () {
-                      _jsonController.clear();
-                    },
-                    child: const Text("CLEAR", style: TextStyle(color: Colors.grey)),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _jsonController,
-              maxLines: 8,
-              style: TextStyle(
-                fontFamily: 'Courier',
-                fontSize: 12,
-                color: widget.isDark ? Colors.white : Colors.black,
-              ),
-              decoration: InputDecoration(
-                hintText: '[\n  {\n    "name": "John",\n    "amountOwed": 100.0,\n    ...\n  }\n]',
-                hintStyle: TextStyle(color: widget.isDark ? Colors.white30 : Colors.black26),
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // Preview or Error card
-            if (_errorMessage != null)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.red.withValues(alpha: 0.15),
-                  border: Border.all(color: Colors.red),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.error_outline, color: Colors.red),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        _errorMessage!,
-                        style: const TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                  ],
-                ),
-              )
-            else if (_parsedFriends != null)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.green.withValues(alpha: 0.15),
-                  border: Border.all(color: Colors.green),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Row(
-                      children: [
-                        Icon(Icons.check_circle_outline, color: Colors.green),
-                        SizedBox(width: 8),
-                        Text(
-                          "Valid Backup Format",
-                          style: TextStyle(color: Colors.green, fontWeight: FontWeight.bold, fontSize: 16),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      "• Friends found: ${_parsedFriends!.length}\n"
-                      "• Total transactions: $totalTxCount",
-                      style: TextStyle(color: widget.isDark ? Colors.white70 : Colors.black87),
-                    ),
-                  ],
-                ),
-              ),
-
-            const SizedBox(height: 20),
-            // Mode switch
-            SwitchListTile(
-              title: const Text("Merge with Existing Data"),
-              subtitle: Text(
-                _mergeMode
-                    ? "Combines imported entries with current data"
-                    : "Replaces all current data with imported backup",
-                style: TextStyle(color: widget.isDark ? Colors.grey : Colors.black54),
-              ),
-              activeThumbColor: const Color(0xFFD71921),
-              value: _mergeMode,
-              onChanged: (val) {
-                setState(() {
-                  _mergeMode = val;
-                });
-              },
-            ),
-
-            const SizedBox(height: 24),
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _parsedFriends != null && _parsedFriends!.isNotEmpty
-                      ? const Color(0xFFD71921)
-                      : Colors.grey,
-                ),
-                onPressed: _parsedFriends != null && _parsedFriends!.isNotEmpty ? _performImport : null,
-                icon: const Icon(Icons.download, color: Colors.white),
-                label: const Text(
-                  "RESTORE / IMPORT DATA",
-                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
-                ),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
