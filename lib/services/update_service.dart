@@ -427,10 +427,14 @@ class UpdateService {
               apkReady = true;
             } else {
               // Checksum mismatch -> fallback cleanly to full split APK
+              await _logDeltaFallback(
+                'Checksum mismatch: expected ${info.deltaTargetSha256}, got $actualSha',
+              );
               if (outputApkFile.existsSync()) outputApkFile.deleteSync();
             }
-          } catch (_) {
+          } catch (e) {
             // Any patch error -> fallback cleanly to full split APK
+            await _logDeltaFallback(e.toString());
             if (outputApkFile.existsSync()) outputApkFile.deleteSync();
           } finally {
             if (patchFile.existsSync()) {
@@ -521,6 +525,16 @@ class UpdateService {
     }();
 
     return controller.stream;
+  }
+
+  Future<void> _logDeltaFallback(String reason) async {
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final logFile = File('${dir.path}/app_errors.log');
+      final line =
+          '[${DateTime.now().toIso8601String()}] UpdateService.deltaFallback: $reason\n';
+      await logFile.writeAsString(line, mode: FileMode.append, flush: true);
+    } catch (_) {}
   }
 
   Future<void> _downloadFile({

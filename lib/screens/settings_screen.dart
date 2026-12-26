@@ -876,6 +876,8 @@ class _OtaDownloadDialog extends StatefulWidget {
 
 class _OtaDownloadDialogState extends State<_OtaDownloadDialog> {
   StreamSubscription<UpdateProgress>? _subscription;
+  UpdateStage? _stage;
+  bool _fellBackToFull = false;
   String _statusText = "Starting update...";
   double _progress = -1.0;
   bool _hasError = false;
@@ -902,6 +904,11 @@ class _OtaDownloadDialogState extends State<_OtaDownloadDialog> {
         (event) {
           if (!mounted) return;
           setState(() {
+            _stage = event.stage;
+            if (widget.updateInfo.hasDeltaPatch &&
+                event.stage == UpdateStage.downloadingFull) {
+              _fellBackToFull = true;
+            }
             _progress = event.progress;
             _statusText = event.message;
             if (event.stage == UpdateStage.error) {
@@ -939,7 +946,19 @@ class _OtaDownloadDialogState extends State<_OtaDownloadDialog> {
   Widget build(BuildContext context) {
     final title = _hasError
         ? "UPDATE ERROR"
-        : (widget.updateInfo.hasDeltaPatch ? "APPLYING DELTA UPDATE" : "DOWNLOADING UPDATE");
+        : switch (_stage) {
+            UpdateStage.downloadingPatch => "DOWNLOADING PATCH",
+            UpdateStage.applyingPatch => "APPLYING PATCH",
+            UpdateStage.verifying => "VERIFYING UPDATE",
+            UpdateStage.downloadingFull => _fellBackToFull
+                ? "DOWNLOADING FULL UPDATE"
+                : "DOWNLOADING UPDATE",
+            UpdateStage.installing => "INSTALLING UPDATE",
+            UpdateStage.permissionRequired || UpdateStage.error => "UPDATE ERROR",
+            null => widget.updateInfo.hasDeltaPatch
+                ? "PREPARING PATCH"
+                : "DOWNLOADING UPDATE",
+          };
 
     return AlertDialog(
       backgroundColor: widget.isDark ? const Color(0xFF111111) : Colors.white,
@@ -966,6 +985,14 @@ class _OtaDownloadDialogState extends State<_OtaDownloadDialog> {
               style: TextStyle(color: widget.isDark ? Colors.white70 : Colors.black87),
               textAlign: TextAlign.center,
             ),
+            if (_fellBackToFull && _stage == UpdateStage.downloadingFull) ...[
+              const SizedBox(height: 8),
+              const Text(
+                "Delta patch failed; downloading full APK instead.",
+                style: TextStyle(color: Colors.grey, fontSize: 12),
+                textAlign: TextAlign.center,
+              ),
+            ],
           ] else ...[
             const Icon(Icons.error_outline, color: Color(0xFFD71921), size: 40),
             const SizedBox(height: 12),
