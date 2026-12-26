@@ -44,6 +44,18 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
-# Local release script environment config
+# Android signing secrets & local SDK/Gradle caches (never commit)
+android/key.properties
+android/local.properties
+android/.kotlin/
+**/*.jks
+**/*.keystore
+
+# Local release script environment config & APK delta cache
 scripts/.env
 /.release_cache/
+
+# Local-only developer & AI agent docs
+/AGENTS.md
+/CODE_ANALYSIS.md
+/VS_CODE_GUIDE.md
