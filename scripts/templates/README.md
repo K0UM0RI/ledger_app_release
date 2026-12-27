@@ -35,13 +35,12 @@ Need another architecture (`armeabi-v7a`, `x86_64`) or an older version? Browse 
 - **Google Drive Cross-Device Sync (Optional)**: Automatic conflict-free two-way sync and cloud recovery snapshots stored privately in your own Google Drive hidden App Data folder.
 - **Zero Ads**: Completely distraction-free and free forever.
 - **Dark & Light Mode**: Automatically adapts or toggle your preference in Settings.
-- **PDF Statements**: Generate and share clean, paginated PDF account statements (transactions, totals, and borrowed objects) directly via standard Android share sheet.
-- **Non-Destructive Accounting**: Accidental entries can be corrected repeatedly while preserving an immutable audit trail (`editHistory`) for full authenticity.
+- **PDF Statements**: Generate and share clean, paginated A4 PDF account statements (totals, running balances, and edit markers) directly via the standard Android share sheet.
+- **Non-Destructive Accounting**: Accidental entries can be corrected repeatedly while preserving an immutable audit trail (`editHistory`) for full transparency.
+- **Folded Settled Cycles**: Historical transactions automatically group and fold whenever a friend's running balance returns to `0.00 MAD`, keeping active debts front and center.
 - **Built-in Quick Calculator**: Calculate split bills or multiple items inside a friend's window and pre-fill the transaction amount with one tap.
-- **Physical Object Tracker**: Track books, tools, and personal belongings borrowed or lent alongside monetary debt.
-- **Full Data Portability**: Export and import your data anytime as transparent JSON backups with one-tap copy & paste.
-- **Detailed History**: View sorted transaction histories and settle up balances with a single tap.
-- **In-App Updates**: Check for new releases directly from Settings and update with one tap.
+- **Data Export (View Data)**: Inspect and copy your full JSON ledger anytime directly from Settings.
+- **Smart Delta In-App Updates**: Check for new releases directly from Settings using split-per-ABI APKs and compact binary delta patches.
 
 ---
 
@@ -49,13 +48,13 @@ Need another architecture (`armeabi-v7a`, `x86_64`) or an older version? Browse 
 
 ### Adding Friends & Transactions
 1. Tap the **+** button on the home screen to add a friend.
-2. Tap on any friend's card to view their transaction history.
-3. Tap **Add Transaction** to record an amount (specify whether you lent money or borrowed money).
-4. When a debt is paid off, tap **Settle Up** to balance the account.
+2. Tap on any friend's card to view their transaction history or switch to the **Calculator** tab.
+3. Tap the add-transaction button to record an amount (specify whether you lent or borrowed money).
+4. When a debt is paid off, tap **Settle Up** (handshake icon) to balance the account to `0.00 MAD`.
 
-### Backup & Restore
-- **Export Backup**: Go to **Settings** -> **Export Data**. You can copy the JSON directly to your clipboard or save it.
-- **Restore Backup**: Go to **Settings** -> **Import Data**. Paste your JSON backup to restore your friends and transactions. You can choose to **Merge** with existing records or **Replace** everything.
+### Cloud Sync & Data Export
+- **Google Drive Sync**: Go to **Settings** -> **Cloud Sync** to sign in and sync automatically across your devices using your hidden Google Drive App Data folder (`drive.appdata`).
+- **View Data**: Go to **Settings** -> **View Data** to view and copy your full JSON backup.
 
 ---
 

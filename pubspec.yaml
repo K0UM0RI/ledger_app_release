@@ -32,11 +32,6 @@ dependencies:
     sdk: flutter
   path_provider: ^2.1.2 #packaged to find safe storage path added by me
   package_info_plus: ^8.0.2
-
-  # The following adds the Cupertino Icons font to your application.
-  # Use with the CupertinoIcons class for iOS style icons.
-  cupertino_icons: ^1.0.8
-  ota_update: ^7.1.0
   share_plus: ^12.0.2
   pdf: ^3.12.0
   google_sign_in: ^6.2.2
