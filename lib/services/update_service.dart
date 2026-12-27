@@ -111,6 +111,16 @@ class UpdateService {
   static const MethodChannel _channel =
       MethodChannel('com.koumori.ledger/updater');
 
+  /// Lightweight ABI lookup that avoids hashing the installed APK.
+  Future<String> getPrimaryAbi() async {
+    try {
+      final abi = await _channel.invokeMethod<String>('getDeviceAbi');
+      return abi ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   /// Fetches native Android ABI + installed APK path + SHA-256.
   Future<DeviceUpdateInfo> getDeviceUpdateInfo() async {
     try {

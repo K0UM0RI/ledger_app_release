@@ -23,6 +23,7 @@ class PdfService {
         totalBorrowed += tx.amount.abs();
       }
     }
+    final double netBalance = friend.hasZeroBalance ? 0.0 : friend.amountOwed;
 
     final redColor = PdfColor.fromInt(0xFFD71921);
     final greenColor = PdfColor.fromInt(0xFF2E7D32);
@@ -95,6 +96,12 @@ class PdfService {
           );
         },
         build: (pw.Context context) {
+          final indexed = friend.transactions.asMap().entries.toList()
+            ..sort((a, b) {
+              final cmp = a.value.date.compareTo(b.value.date);
+              return cmp != 0 ? cmp : a.key.compareTo(b.key);
+            });
+          final chronologicalTxs = indexed.map((e) => e.value).toList();
           double cumulative = 0.0;
 
           return [
@@ -165,11 +172,11 @@ class PdfService {
                       ),
                       pw.SizedBox(height: 2),
                       pw.Text(
-                        '${friend.amountOwed >= 0 ? '+' : ''}${friend.amountOwed.toStringAsFixed(2)} MAD',
+                        '${netBalance >= 0 ? '+' : ''}${netBalance.toStringAsFixed(2)} MAD',
                         style: pw.TextStyle(
                           fontSize: 13,
                           fontWeight: pw.FontWeight.bold,
-                          color: friend.amountOwed >= 0 ? greenColor : redColor,
+                          color: netBalance >= 0 ? greenColor : redColor,
                         ),
                       ),
                     ],
@@ -215,10 +222,13 @@ class PdfService {
               },
               headers: ['#', 'DATE', 'REASON', 'AMOUNT', 'BALANCE'],
               data: List<List<String>>.generate(
-                friend.transactions.length,
+                chronologicalTxs.length,
                 (index) {
-                  final tx = friend.transactions[index];
+                  final tx = chronologicalTxs[index];
                   cumulative += tx.amount;
+                  if (cumulative.abs() < 0.005) {
+                    cumulative = 0.0;
+                  }
                   final dStr =
                       '${tx.date.year}-${tx.date.month.toString().padLeft(2, '0')}-${tx.date.day.toString().padLeft(2, '0')}';
                   final amtStr =

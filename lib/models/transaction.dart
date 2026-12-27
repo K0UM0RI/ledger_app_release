@@ -36,7 +36,7 @@ class TransactionEdit {
     return TransactionEdit(
       previousAmount: pAmt.toDouble(),
       previousReason: pReason,
-      editedAt: DateTime.parse(dateStr),
+      editedAt: DateTime.tryParse(dateStr) ?? DateTime.now(),
       editNote: json['editNote'] as String?,
     );
   }
@@ -142,7 +142,8 @@ class Transaction {
     final String parsedReason = (json['reason'] as String?) ?? 'Manual Entry';
     final String parsedDate =
         (json['date'] as String?) ?? DateTime.now().toIso8601String();
-    final DateTime parsedDateTime = DateTime.parse(parsedDate);
+    final DateTime parsedDateTime =
+        DateTime.tryParse(parsedDate) ?? DateTime.now();
 
     final rawHistory = json['editHistory'] as List<dynamic>?;
     final List<TransactionEdit> historyList = rawHistory != null

@@ -23,6 +23,11 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, updaterChannel)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "getDeviceAbi" -> {
+                        val supportedAbis = Build.SUPPORTED_ABIS?.toList() ?: emptyList()
+                        result.success(supportedAbis.firstOrNull() ?: "")
+                    }
+
                     "getDeviceUpdateInfo" -> {
                         ioExecutor.execute {
                             try {
@@ -121,6 +126,11 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun onDestroy() {
+        ioExecutor.shutdown()
+        super.onDestroy()
     }
 
     private fun sha256File(file: File): String {

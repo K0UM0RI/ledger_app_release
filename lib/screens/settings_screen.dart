@@ -31,11 +31,16 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   late bool _isDark;
   bool _isConnectingDrive = false;
+  late final Future<(PackageInfo, String)> _appInfoFuture;
 
   @override
   void initState() {
     super.initState();
     _isDark = widget.isDark;
+    _appInfoFuture = Future.wait([
+      PackageInfo.fromPlatform(),
+      UpdateService().getPrimaryAbi(),
+    ]).then((results) => (results[0] as PackageInfo, results[1] as String));
     widget.syncService?.addListener(_onSyncChanged);
   }
 
@@ -707,18 +712,12 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ),
           ),
-          FutureBuilder<(PackageInfo, DeviceUpdateInfo)>(
-            future: Future.wait([
-              PackageInfo.fromPlatform(),
-              UpdateService().getDeviceUpdateInfo(),
-            ]).then((results) => (
-                  results[0] as PackageInfo,
-                  results[1] as DeviceUpdateInfo,
-                )),
+          FutureBuilder<(PackageInfo, String)>(
+            future: _appInfoFuture,
             builder: (context, snapshot) {
               final version = snapshot.data?.$1.version ?? '-';
               final build = snapshot.data?.$1.buildNumber ?? '-';
-              final abi = snapshot.data?.$2.primaryAbi ?? '';
+              final abi = snapshot.data?.$2 ?? '';
               final abiSuffix = abi.isNotEmpty ? ' • $abi' : '';
               return ListTile(
                 leading: Icon(Icons.verified, color: _isDark ? Colors.white : Colors.black),

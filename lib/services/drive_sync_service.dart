@@ -485,9 +485,11 @@ class DriveSyncService extends ChangeNotifier {
 
     try {
       final localFriends = await friendStorage.readFile();
+      final currentAutoArchive =
+          await settingsStorage.readAutoArchiveZeroBalance();
       final localPayload = CloudSyncPayload(
         updatedAt: DateTime.now(),
-        autoArchiveZeroBalance: true,
+        autoArchiveZeroBalance: currentAutoArchive,
         autoArchiveUpdatedAt: _meta.autoArchiveUpdatedAt,
         deletedFriends: _meta.deletedFriends,
         friends: localFriends,
@@ -752,9 +754,11 @@ class DriveSyncService extends ChangeNotifier {
               }
 
               final localFriends = await friendStorage.readFile();
+              final currentAutoArchive =
+                  await settingsStorage.readAutoArchiveZeroBalance();
               final localPayload = CloudSyncPayload(
                 updatedAt: now,
-                autoArchiveZeroBalance: true,
+                autoArchiveZeroBalance: currentAutoArchive,
                 autoArchiveUpdatedAt: _meta.autoArchiveUpdatedAt,
                 deletedFriends: _meta.deletedFriends,
                 friends: localFriends,

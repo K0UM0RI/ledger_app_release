@@ -13,30 +13,42 @@ import '../models/friend.dart';
 */
 
 int _atomicTempSeq = 0;
+final Map<String, Future<void>> _atomicWriteLocks = {};
 
-Future<void> _atomicWriteString(File targetFile, String contents) async {
+Future<void> _atomicWriteString(File targetFile, String contents) {
   final key = targetFile.path;
-  final tmpFile = File('$key.${_atomicTempSeq++}.tmp');
-  final bakFile = File('$key.bak');
-  try {
-    tmpFile.writeAsStringSync(contents, flush: true);
-    if (targetFile.existsSync()) {
+  final previous = _atomicWriteLocks[key] ?? Future<void>.value();
+  late final Future<void> current;
+  current = previous.catchError((_) {}).then((_) async {
+    final tmpFile = File('$key.${_atomicTempSeq++}.tmp');
+    final bakFile = File('$key.bak');
+    try {
+      tmpFile.writeAsStringSync(contents, flush: true);
+      if (targetFile.existsSync()) {
+        try {
+          targetFile.copySync(bakFile.path);
+        } catch (_) {}
+      }
       try {
-        targetFile.copySync(bakFile.path);
+        tmpFile.renameSync(targetFile.path);
+      } on FileSystemException {
+        tmpFile.copySync(targetFile.path);
+      }
+    } finally {
+      try {
+        if (tmpFile.existsSync()) {
+          tmpFile.deleteSync();
+        }
       } catch (_) {}
     }
-    try {
-      tmpFile.renameSync(targetFile.path);
-    } on FileSystemException {
-      tmpFile.copySync(targetFile.path);
+  });
+  _atomicWriteLocks[key] = current;
+  current.whenComplete(() {
+    if (identical(_atomicWriteLocks[key], current)) {
+      _atomicWriteLocks.remove(key);
     }
-  } finally {
-    try {
-      if (tmpFile.existsSync()) {
-        tmpFile.deleteSync();
-      }
-    } catch (_) {}
-  }
+  });
+  return current;
 }
 
 class FriendStorage {

@@ -84,6 +84,12 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      unawaited(_commitPendingDelete());
+      return;
+    }
     if (state == AppLifecycleState.resumed &&
         widget.initialFriends == null &&
         _syncService.isConnected &&
@@ -97,8 +103,12 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
     setState(() {});
   }
 
-  void _handleRemoteDataUpdated() {
+  Future<void> _handleRemoteDataUpdated() async {
     if (!mounted || widget.initialFriends != null) return;
+    if (_pendingDeleteFriend != null) {
+      await _commitPendingDelete();
+      if (!mounted) return;
+    }
     _loadFromDisk();
   }
 
@@ -117,12 +127,13 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
     }
 
     final loadedFriends = await _storage.readFile();
+    final autoArchive = await _settingsStorage.readAutoArchiveZeroBalance();
     if (!mounted) return;
 
-    _autoArchiveZeroBalance = true;
+    _autoArchiveZeroBalance = autoArchive;
     final bool changed = _applyAutoArchiveToAll(loadedFriends);
     if (changed) {
-      _storage.writeToFile(loadedFriends);
+      await _storage.writeToFile(loadedFriends);
     }
 
     final filtered = _applyFiltersAndSort(loadedFriends);
@@ -170,16 +181,20 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
     return changed;
   }
 
-  void _saveToDisk({
+  Future<void> _saveToDisk({
     String? deletedFriendId,
     bool autoArchiveChanged = false,
-  }) {
-    _storage.writeToFile(_friends);
+  }) async {
+    final snapshot = List<Friend>.from(_friends);
     setState(() {
       _filteredFriends = _applyFiltersAndSort(_friends);
     });
+    if (_pendingDeleteFriend != null) {
+      await _commitPendingDelete(skipWrite: true);
+    }
+    await _storage.writeToFile(snapshot);
     if (widget.initialFriends == null) {
-      _syncService.recordLocalChange(
+      await _syncService.recordLocalChange(
         deletedFriendId: deletedFriendId,
         autoArchiveChanged: autoArchiveChanged,
       );
@@ -245,7 +260,7 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
     }
 
     final newFriend = Friend(
-      id: DateTime.now().toString(),
+      id: Friend.generateId(),
       name: name,
       emoji: name.isNotEmpty ? name[0].toUpperCase() : '👤',
       initialTransaction: amount,
@@ -305,13 +320,17 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
     });
   }
 
-  void _commitPendingDelete() {
+  Future<void> _commitPendingDelete({bool skipWrite = false}) async {
     _pendingDeleteTimer?.cancel();
     _pendingDeleteTimer = null;
     final friend = _pendingDeleteFriend;
     _pendingDeleteFriend = null;
-    if (friend != null && widget.initialFriends == null) {
-      _syncService.recordLocalChange(deletedFriendId: friend.id);
+    if (friend == null) return;
+    if (!skipWrite) {
+      await _storage.writeToFile(List<Friend>.from(_friends));
+    }
+    if (widget.initialFriends == null) {
+      await _syncService.recordLocalChange(deletedFriendId: friend.id);
     }
   }
 
@@ -330,17 +349,16 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
           },
           onDelete: () {
             deleted = true;
-            _commitPendingDelete();
+            unawaited(_commitPendingDelete());
             setState(() {
               _friends.remove(friend);
               _selectedFriendIds.remove(friend.id);
               _filteredFriends = _applyFiltersAndSort(_friends);
             });
-            _storage.writeToFile(_friends);
             _pendingDeleteFriend = friend;
             _pendingDeleteTimer = Timer(
               const Duration(seconds: 5),
-              _commitPendingDelete,
+              () => unawaited(_commitPendingDelete()),
             );
           },
         ),
@@ -372,7 +390,6 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
                 }
                 _filteredFriends = _applyFiltersAndSort(_friends);
               });
-              _storage.writeToFile(_friends);
             },
           ),
         ),

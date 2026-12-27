@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'transaction.dart';
 
 class TransactionCycle {
@@ -28,6 +29,16 @@ class TransactionCycle {
 }
 
 class Friend {
+  static int _idCounter = 0;
+  static final Random _random = Random();
+
+  static String generateId([DateTime? timestamp]) {
+    final micros = (timestamp ?? DateTime.now()).toUtc().microsecondsSinceEpoch;
+    final seq = _idCounter++;
+    final randHex = _random.nextInt(0x10000).toRadixString(16).padLeft(4, '0');
+    return 'fr_${micros}_${seq}_$randHex';
+  }
+
   final String id;
   final String name;
   String emoji; // Profile picture emoji
@@ -139,8 +150,10 @@ class Friend {
 
     final num parsedAmountOwed = (json['amountOwed'] as num?) ?? 0;
     final String parsedName = (json['name'] as String?) ?? 'Unknown';
-    final String parsedId =
-        (json['id'] as String?) ?? DateTime.now().toIso8601String();
+    final rawId = json['id'] as String?;
+    final String parsedId = (rawId != null && rawId.trim().isNotEmpty)
+        ? rawId.trim()
+        : generateId();
     final bool parsedIsArchived = (json['isArchived'] as bool?) ?? false;
     final bool parsedIsManuallyUnarchived =
         (json['isManuallyUnarchived'] as bool?) ?? false;
