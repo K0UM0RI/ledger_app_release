@@ -1,12 +1,15 @@
 import 'dart:async';
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../config/app_config.dart';
 import '../services/drive_sync_service.dart';
 import '../services/storage_service.dart';
 import '../services/update_service.dart';
+import '../theme/ledger_theme.dart';
+import '../widgets/ota_download_dialog.dart';
+import 'export_data_screen.dart';
+
+export 'export_data_screen.dart';
 
 class SettingsPage extends StatefulWidget {
   final FriendStorage storage;
@@ -639,7 +642,7 @@ class _SettingsPageState extends State<SettingsPage> {
       context: context,
       barrierDismissible: false,
       builder: (dialogCtx) {
-        return _OtaDownloadDialog(
+        return OtaDownloadDialog(
           updateInfo: updateInfo,
           isDark: _isDark,
         );
@@ -736,7 +739,10 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           ListTile(
             key: const Key('settings_view_data_tile'),
-            leading: Icon(Icons.data_object, color: _isDark ? Colors.white : Colors.black),
+            leading: Icon(
+              Icons.data_object,
+              color: LedgerTheme.fallbackFor(isDark: _isDark).textPrimary,
+            ),
             title: const Text("View Data"),
             onTap: () {
               Navigator.push(
@@ -749,286 +755,6 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ],
       ),
-    );
-  }
-}
-
-class ExportDataPage extends StatefulWidget {
-  final FriendStorage storage;
-  final bool isDark;
-
-  const ExportDataPage({
-    super.key,
-    required this.storage,
-    required this.isDark,
-  });
-
-  @override
-  State<ExportDataPage> createState() => _ExportDataPageState();
-}
-
-class _ExportDataPageState extends State<ExportDataPage> {
-  late final Future<String> _exportFuture;
-
-  @override
-  void initState() {
-    super.initState();
-    _exportFuture = _buildExportJson();
-  }
-
-  Future<String> _buildExportJson() async {
-    final friends = await widget.storage.readFile();
-    final data = friends.map((f) => f.toJson()).toList();
-    return const JsonEncoder.withIndent('  ').convert(data);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = widget.isDark;
-    return Scaffold(
-      appBar: AppBar(title: const Text("VIEW DATA")),
-      body: FutureBuilder<String>(
-        future: _exportFuture,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator(color: Color(0xFFD71921)));
-          }
-
-          if (snapshot.hasError) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  'Failed to prepare export data.',
-                  style: TextStyle(color: isDark ? Colors.white : Colors.black),
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            );
-          }
-
-          final text = snapshot.data ?? '[]';
-
-          return Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        "Copy this JSON text and save it anywhere you want.",
-                        style: TextStyle(color: isDark ? Colors.grey : Colors.black54),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFD71921)),
-                      onPressed: () async {
-                        await Clipboard.setData(ClipboardData(text: text));
-                        if (!context.mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Copied to clipboard.')),
-                        );
-                      },
-                      icon: const Icon(Icons.copy, color: Colors.white),
-                      label: const Text("COPY", style: TextStyle(color: Colors.white)),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: Container(
-                  width: double.infinity,
-                  margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF111111) : Colors.grey.shade100,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: SingleChildScrollView(
-                    child: SelectableText(
-                      text,
-                      style: TextStyle(
-                        fontFamily: 'Courier',
-                        fontSize: 12,
-                        color: isDark ? Colors.white : Colors.black,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _OtaDownloadDialog extends StatefulWidget {
-  final UpdateInfo updateInfo;
-  final bool isDark;
-
-  const _OtaDownloadDialog({
-    required this.updateInfo,
-    required this.isDark,
-  });
-
-  @override
-  State<_OtaDownloadDialog> createState() => _OtaDownloadDialogState();
-}
-
-class _OtaDownloadDialogState extends State<_OtaDownloadDialog> {
-  StreamSubscription<UpdateProgress>? _subscription;
-  UpdateStage? _stage;
-  bool _fellBackToFull = false;
-  String _statusText = "Starting update...";
-  double _progress = -1.0;
-  bool _hasError = false;
-  bool _canClose = false;
-  String _errorMessage = "";
-
-  @override
-  void initState() {
-    super.initState();
-    _startDownload();
-  }
-
-  @override
-  void dispose() {
-    _subscription?.cancel();
-    super.dispose();
-  }
-
-  void _startDownload() {
-    try {
-      _subscription = UpdateService()
-          .startSmartUpdate(widget.updateInfo)
-          .listen(
-        (event) {
-          if (!mounted) return;
-          setState(() {
-            _stage = event.stage;
-            if (widget.updateInfo.hasDeltaPatch &&
-                event.stage == UpdateStage.downloadingFull) {
-              _fellBackToFull = true;
-            }
-            _progress = event.progress;
-            _statusText = event.message;
-            if (event.stage == UpdateStage.error) {
-              _hasError = true;
-              _canClose = true;
-              _errorMessage = event.message;
-            } else if (event.stage == UpdateStage.permissionRequired) {
-              _hasError = true;
-              _canClose = true;
-              _errorMessage = event.message;
-            } else if (event.stage == UpdateStage.installing) {
-              _canClose = true;
-            }
-          });
-        },
-        onError: (err) {
-          if (!mounted) return;
-          setState(() {
-            _hasError = true;
-            _canClose = true;
-            _errorMessage = err.toString();
-          });
-        },
-      );
-    } catch (e) {
-      setState(() {
-        _hasError = true;
-        _canClose = true;
-        _errorMessage = e.toString();
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final title = _hasError
-        ? "UPDATE ERROR"
-        : switch (_stage) {
-            UpdateStage.downloadingPatch => "DOWNLOADING PATCH",
-            UpdateStage.applyingPatch => "APPLYING PATCH",
-            UpdateStage.verifying => "VERIFYING UPDATE",
-            UpdateStage.downloadingFull => _fellBackToFull
-                ? "DOWNLOADING FULL UPDATE"
-                : "DOWNLOADING UPDATE",
-            UpdateStage.installing => "INSTALLING UPDATE",
-            UpdateStage.permissionRequired || UpdateStage.error => "UPDATE ERROR",
-            null => widget.updateInfo.hasDeltaPatch
-                ? "PREPARING PATCH"
-                : "DOWNLOADING UPDATE",
-          };
-
-    return AlertDialog(
-      backgroundColor: widget.isDark ? const Color(0xFF111111) : Colors.white,
-      title: Text(
-        title,
-        style: TextStyle(
-          color: _hasError ? const Color(0xFFD71921) : (widget.isDark ? Colors.white : Colors.black),
-          fontWeight: FontWeight.bold,
-          fontSize: 16,
-        ),
-      ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (!_hasError) ...[
-            LinearProgressIndicator(
-              value: _progress >= 0 ? _progress : null,
-              color: const Color(0xFFD71921),
-              backgroundColor: widget.isDark ? Colors.white12 : Colors.black12,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              _statusText,
-              style: TextStyle(color: widget.isDark ? Colors.white70 : Colors.black87),
-              textAlign: TextAlign.center,
-            ),
-            if (_fellBackToFull && _stage == UpdateStage.downloadingFull) ...[
-              const SizedBox(height: 8),
-              const Text(
-                "Delta patch failed; downloading full APK instead.",
-                style: TextStyle(color: Colors.grey, fontSize: 12),
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ] else ...[
-            const Icon(Icons.error_outline, color: Color(0xFFD71921), size: 40),
-            const SizedBox(height: 12),
-            Text(
-              _errorMessage,
-              style: TextStyle(color: widget.isDark ? Colors.white70 : Colors.black87),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ],
-      ),
-      actions: [
-        if (_hasError && widget.updateInfo.downloadUrl.isNotEmpty)
-          TextButton(
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: widget.updateInfo.downloadUrl));
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text("Direct APK download link copied to clipboard!"),
-                  backgroundColor: Colors.green,
-                ),
-              );
-            },
-            child: const Text("COPY LINK", style: TextStyle(color: Colors.blue)),
-          ),
-        if (_canClose)
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text("CLOSE", style: TextStyle(color: Color(0xFFD71921))),
-          ),
-      ],
     );
   }
 }
