@@ -1,4 +1,4 @@
-﻿name: ledger_app
+name: ledger_app
 description: "Track debts and IOUs with friends - Simple, Fast, Offline"
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
@@ -31,7 +31,7 @@ dependencies:
   flutter:
     sdk: flutter
   path_provider: ^2.1.2 #packaged to find safe storage path added by me
-  package_info_plus: ^8.0.2
+  package_info_plus: ^9.0.1
   share_plus: ^12.0.2
   pdf: ^3.12.0
   google_sign_in: ^6.2.2
