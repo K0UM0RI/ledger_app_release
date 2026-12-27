@@ -393,65 +393,25 @@ class _UpdatesPageState extends State<UpdatesPage> with WidgetsBindingObserver {
     return raw.contains('T') ? raw.split('T').first : raw;
   }
 
-  (String headline, IconData icon, Color iconColor) _heroContent(
-    LedgerColors colors,
-  ) {
+  (String headline, Color dotColor) _heroContent(LedgerColors colors) {
     return switch (_phase) {
       _UpdatesPhase.idle || _UpdatesPhase.checking => (
         'Checking for updates',
-        Icons.radar,
         colors.textSecondary,
       ),
-      _UpdatesPhase.upToDate => (
-        'You\'re up to date',
-        Icons.verified_rounded,
-        colors.positive,
-      ),
-      _UpdatesPhase.available => (
-        'Update available',
-        Icons.new_releases_rounded,
-        colors.accent,
-      ),
-      _UpdatesPhase.downloadingPatch => (
-        'Downloading delta',
-        Icons.downloading_rounded,
-        colors.accent,
-      ),
-      _UpdatesPhase.applyingPatch => (
-        'Applying patch',
-        Icons.auto_fix_high_rounded,
-        colors.accent,
-      ),
-      _UpdatesPhase.verifying => (
-        'Verifying update',
-        Icons.shield_outlined,
-        colors.accent,
-      ),
-      _UpdatesPhase.downloadingFull => (
-        'Downloading update',
-        Icons.downloading_rounded,
-        colors.accent,
-      ),
-      _UpdatesPhase.readyToInstall => (
-        'Ready to install',
-        Icons.check_circle_outline_rounded,
-        colors.positive,
-      ),
-      _UpdatesPhase.installing => (
-        'Installing update',
-        Icons.install_mobile_rounded,
-        colors.accent,
-      ),
+      _UpdatesPhase.upToDate => ("You're up to date", colors.positive),
+      _UpdatesPhase.available => ('Update available', colors.accent),
+      _UpdatesPhase.downloadingPatch => ('Downloading delta', colors.accent),
+      _UpdatesPhase.applyingPatch => ('Applying patch', colors.accent),
+      _UpdatesPhase.verifying => ('Verifying update', colors.accent),
+      _UpdatesPhase.downloadingFull => ('Downloading update', colors.accent),
+      _UpdatesPhase.readyToInstall => ('Ready to install', colors.positive),
+      _UpdatesPhase.installing => ('Installing update', colors.accent),
       _UpdatesPhase.permissionRequired => (
         'Permission required',
-        Icons.admin_panel_settings_outlined,
         colors.warning,
       ),
-      _UpdatesPhase.error => (
-        'Update failed',
-        Icons.error_outline_rounded,
-        colors.accent,
-      ),
+      _UpdatesPhase.error => ('Update failed', colors.accent),
     };
   }
 
@@ -462,19 +422,19 @@ class _UpdatesPageState extends State<UpdatesPage> with WidgetsBindingObserver {
         _phase != _UpdatesPhase.upToDate;
 
     if (!showRemote) {
+      final isUpToDate = _phase == _UpdatesPhase.upToDate;
       return UpdateInfoCard(
         isDark: widget.isDark,
         versionLabel: 'Current version',
         versionValue: _currentVersion == '-' ? '—' : 'v$_currentVersion',
-        badgeText: _primaryAbi.isNotEmpty
-            ? _primaryAbi
-            : (_phase == _UpdatesPhase.upToDate ? 'Latest' : null),
-        badgeColor:
-            _phase == _UpdatesPhase.upToDate ? colors.positive : colors.accent,
+        badgeText: isUpToDate ? 'LATEST' : null,
+        badgeColor: isUpToDate ? colors.positive : null,
         details: [
           UpdateDetailTileData(label: 'Build', value: _currentBuild),
+          if (_primaryAbi.isNotEmpty)
+            UpdateDetailTileData(label: 'Architecture', value: _primaryAbi),
           UpdateDetailTileData(
-            label: 'Last check',
+            label: 'Last checked',
             value: _formatLastCheck(_lastCheckAt),
           ),
         ],
@@ -495,9 +455,6 @@ class _UpdatesPageState extends State<UpdatesPage> with WidgetsBindingObserver {
         badgeText = 'Delta −$savedPct%';
         badgeColor = colors.positive;
       }
-    } else if (info.selectedAbi.isNotEmpty) {
-      badgeText = info.selectedAbi;
-      badgeColor = colors.accent;
     }
 
     final sizeValue = info.hasDeltaPatch && info.deltaPatchSizeBytes != null
@@ -511,14 +468,9 @@ class _UpdatesPageState extends State<UpdatesPage> with WidgetsBindingObserver {
             : null;
 
     final published = _formatPublishedDate(info.publishedAt);
-    final rightTile = published.isNotEmpty
-        ? UpdateDetailTileData(label: 'Released', value: published)
-        : UpdateDetailTileData(
-            label: 'Arch',
-            value: info.selectedAbi.isNotEmpty
-                ? info.selectedAbi
-                : (_primaryAbi.isNotEmpty ? _primaryAbi : 'Universal'),
-          );
+    final architecture = info.selectedAbi.isNotEmpty
+        ? info.selectedAbi
+        : (_primaryAbi.isNotEmpty ? _primaryAbi : 'Universal');
 
     return UpdateInfoCard(
       isDark: widget.isDark,
@@ -532,43 +484,45 @@ class _UpdatesPageState extends State<UpdatesPage> with WidgetsBindingObserver {
           value: sizeValue,
           sublabel: sizeSublabel,
         ),
-        rightTile,
+        UpdateDetailTileData(label: 'Architecture', value: architecture),
+        if (published.isNotEmpty)
+          UpdateDetailTileData(label: 'Released', value: published),
       ],
     );
   }
 
   Widget _buildBottomActionBar(LedgerColors colors) {
-    final buttonShape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(14),
+    const buttonShape = StadiumBorder();
+    const minBtnSize = Size.fromHeight(52);
+    const buttonTextStyle = TextStyle(
+      fontSize: 14,
+      fontWeight: FontWeight.bold,
+      letterSpacing: 1.2,
     );
-    const minBtnSize = Size.fromHeight(54);
 
-    final primaryButtonStyle = ElevatedButton.styleFrom(
-      backgroundColor: colors.accent,
-      foregroundColor: Colors.white,
-      disabledBackgroundColor:
-          widget.isDark ? const Color(0xFF242424) : Colors.grey.shade300,
-      disabledForegroundColor: colors.textSecondary,
-      elevation: 0,
-      minimumSize: minBtnSize,
-      shape: buttonShape,
-      textStyle: const TextStyle(
-        fontSize: 14,
-        fontWeight: FontWeight.bold,
-        letterSpacing: 1.4,
-      ),
-    );
+    ButtonStyle filledButtonStyle(Color backgroundColor) {
+      return ElevatedButton.styleFrom(
+        backgroundColor: backgroundColor,
+        foregroundColor: Colors.white,
+        disabledBackgroundColor:
+            widget.isDark ? const Color(0xFF1A1A1A) : Colors.grey.shade200,
+        disabledForegroundColor: colors.textSecondary,
+        elevation: 0,
+        minimumSize: minBtnSize,
+        shape: buttonShape,
+        textStyle: buttonTextStyle,
+      );
+    }
+
+    final primaryButtonStyle = filledButtonStyle(colors.accent);
+    final installButtonStyle = filledButtonStyle(colors.positive);
 
     final secondaryButtonStyle = OutlinedButton.styleFrom(
       foregroundColor: colors.textPrimary,
       side: BorderSide(color: colors.border),
       minimumSize: minBtnSize,
       shape: buttonShape,
-      textStyle: const TextStyle(
-        fontSize: 14,
-        fontWeight: FontWeight.bold,
-        letterSpacing: 1.4,
-      ),
+      textStyle: buttonTextStyle,
     );
 
     Widget content;
@@ -625,18 +579,7 @@ class _UpdatesPageState extends State<UpdatesPage> with WidgetsBindingObserver {
       case _UpdatesPhase.permissionRequired:
         content = ElevatedButton(
           key: const Key('updates_primary_button'),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: colors.positive,
-            foregroundColor: Colors.white,
-            elevation: 0,
-            minimumSize: minBtnSize,
-            shape: buttonShape,
-            textStyle: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 1.4,
-            ),
-          ),
+          style: installButtonStyle,
           onPressed: _installReadyApk,
           child: Text(
             _phase == _UpdatesPhase.permissionRequired
@@ -661,31 +604,35 @@ class _UpdatesPageState extends State<UpdatesPage> with WidgetsBindingObserver {
         content = Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (hasLink) ...[
-              OutlinedButton(
-                style: secondaryButtonStyle,
-                onPressed: _copyDownloadLink,
-                child: const Text('COPY APK LINK'),
-              ),
-              const SizedBox(height: 10),
-            ],
             ElevatedButton(
               key: const Key('updates_primary_button'),
               style: primaryButtonStyle,
               onPressed: retryAction,
               child: const Text('RETRY'),
             ),
+            if (hasLink) ...[
+              const SizedBox(height: 4),
+              TextButton(
+                style: TextButton.styleFrom(
+                  foregroundColor: colors.textSecondary,
+                  minimumSize: const Size.fromHeight(44),
+                  shape: buttonShape,
+                  textStyle: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 1.0,
+                  ),
+                ),
+                onPressed: _copyDownloadLink,
+                child: const Text('COPY APK LINK'),
+              ),
+            ],
           ],
         );
     }
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-      decoration: BoxDecoration(
-        color: colors.surface,
-        border: Border(top: BorderSide(color: colors.border, width: 1)),
-      ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
       child: SafeArea(top: false, child: content),
     );
   }
@@ -693,13 +640,22 @@ class _UpdatesPageState extends State<UpdatesPage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final colors = LedgerTheme.fallbackFor(isDark: widget.isDark);
-    final (headline, heroIcon, heroColor) = _heroContent(colors);
+    final (headline, dotColor) = _heroContent(colors);
     final showProgress = _isBusy;
     final info = _updateInfo;
     final showChangelog = info != null &&
         info.hasUpdate &&
         info.releaseNotes.trim().isNotEmpty &&
         _phase != _UpdatesPhase.upToDate;
+
+    final String? subtitle = switch (_phase) {
+      _UpdatesPhase.upToDate =>
+        'Ledger v$_currentVersion · checked ${_formatLastCheck(_lastCheckAt)}',
+      _UpdatesPhase.available =>
+        info != null ? 'v${info.latestVersion} is ready to download' : null,
+      _UpdatesPhase.readyToInstall => 'Verified and ready to install',
+      _ => null,
+    };
 
     return Scaffold(
       appBar: AppBar(title: const Text('UPDATES')),
@@ -712,11 +668,10 @@ class _UpdatesPageState extends State<UpdatesPage> with WidgetsBindingObserver {
               onRefresh: _isBusy ? () async {} : _checkForUpdates,
               child: SingleChildScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Animated Hero Header
                     AnimatedSwitcher(
                       duration: const Duration(milliseconds: 220),
                       transitionBuilder: (child, animation) {
@@ -731,39 +686,51 @@ class _UpdatesPageState extends State<UpdatesPage> with WidgetsBindingObserver {
                           ),
                         );
                       },
-                      child: Row(
+                      child: Column(
                         key: ValueKey(_phase),
-                        crossAxisAlignment: CrossAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Container(
-                            width: 48,
-                            height: 48,
-                            decoration: BoxDecoration(
-                              color: heroColor.withValues(
-                                alpha: widget.isDark ? 0.16 : 0.12,
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Container(
+                                width: 10,
+                                height: 10,
+                                decoration: BoxDecoration(
+                                  color: dotColor,
+                                  shape: BoxShape.circle,
+                                ),
                               ),
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            child: Icon(heroIcon, color: heroColor, size: 26),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  headline,
+                                  style: TextStyle(
+                                    fontSize: 30,
+                                    fontWeight: FontWeight.bold,
+                                    letterSpacing: -0.6,
+                                    color: colors.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Text(
-                              headline,
+                          if (subtitle != null) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              subtitle,
                               style: TextStyle(
-                                fontSize: 26,
-                                fontWeight: FontWeight.bold,
-                                letterSpacing: -0.4,
-                                color: colors.textPrimary,
+                                fontSize: 13,
+                                color: colors.textSecondary,
                               ),
                             ),
-                          ),
+                          ],
                         ],
                       ),
                     ),
 
                     if (showProgress) ...[
-                      const SizedBox(height: 20),
+                      const SizedBox(height: 28),
                       WavyProgressIndicator(
                         value: _progressValue,
                         color: colors.accent,
@@ -794,7 +761,9 @@ class _UpdatesPageState extends State<UpdatesPage> with WidgetsBindingObserver {
                         ),
                       ],
                     ] else if (_telemetryText.isNotEmpty &&
-                        _errorMessage == null) ...[
+                        _errorMessage == null &&
+                        _phase != _UpdatesPhase.upToDate &&
+                        _phase != _UpdatesPhase.readyToInstall) ...[
                       const SizedBox(height: 12),
                       Text(
                         _telemetryText,
@@ -806,41 +775,39 @@ class _UpdatesPageState extends State<UpdatesPage> with WidgetsBindingObserver {
                     ],
 
                     if (_errorMessage != null && _errorMessage!.isNotEmpty) ...[
-                      const SizedBox(height: 16),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: (_phase == _UpdatesPhase.permissionRequired
+                      const SizedBox(height: 20),
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Container(
+                              width: 2,
+                              color: _phase == _UpdatesPhase.permissionRequired
                                   ? colors.warning
-                                  : colors.accent)
-                              .withValues(alpha: widget.isDark ? 0.14 : 0.10),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: (_phase == _UpdatesPhase.permissionRequired
-                                    ? colors.warning
-                                    : colors.accent)
-                                .withValues(alpha: 0.45),
-                          ),
-                        ),
-                        child: Text(
-                          _errorMessage!,
-                          style: TextStyle(
-                            fontSize: 13,
-                            height: 1.4,
-                            color: widget.isDark
-                                ? Colors.white.withValues(alpha: 0.90)
-                                : Colors.black87,
-                          ),
+                                  : colors.accent,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                _errorMessage!,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  height: 1.45,
+                                  color: colors.textPrimary
+                                      .withValues(alpha: 0.85),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
 
-                    const SizedBox(height: 22),
+                    const SizedBox(height: 28),
                     _buildInfoCard(colors),
 
                     if (showChangelog) ...[
-                      const SizedBox(height: 24),
+                      const SizedBox(height: 32),
                       Text(
                         "WHAT'S NEW",
                         style: TextStyle(
@@ -850,26 +817,13 @@ class _UpdatesPageState extends State<UpdatesPage> with WidgetsBindingObserver {
                           color: colors.textSecondary,
                         ),
                       ),
-                      const SizedBox(height: 10),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: widget.isDark
-                              ? const Color(0xFF141414)
-                              : Colors.grey.shade100,
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(color: colors.border),
-                        ),
-                        child: Text(
-                          info.releaseNotes.trim(),
-                          style: TextStyle(
-                            fontSize: 14,
-                            height: 1.55,
-                            color: widget.isDark
-                                ? Colors.white.withValues(alpha: 0.88)
-                                : Colors.black87,
-                          ),
+                      const SizedBox(height: 12),
+                      Text(
+                        info.releaseNotes.trim(),
+                        style: TextStyle(
+                          fontSize: 14,
+                          height: 1.6,
+                          color: colors.textPrimary.withValues(alpha: 0.85),
                         ),
                       ),
                     ],

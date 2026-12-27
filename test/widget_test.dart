@@ -1186,6 +1186,10 @@ void main() {
         reason: 'Visible texts: $visibleTexts',
       );
       expect(find.text('CHECK FOR UPDATES'), findsOneWidget);
+      expect(find.text('Build'), findsOneWidget);
+      expect(find.text('1015'), findsWidgets);
+      expect(find.text('LATEST'), findsOneWidget);
+      expect(find.byIcon(Icons.verified_rounded), findsNothing);
 
       // 2. Update available with delta patch (light mode)
       final availableService = _FakeUpdateService(
@@ -1231,6 +1235,9 @@ void main() {
         reason: 'Visible texts: $availTexts',
       );
       expect(find.text('DELTA −90%'), findsOneWidget);
+      expect(find.text('Architecture'), findsOneWidget);
+      expect(find.text('arm64-v8a'), findsOneWidget);
+      expect(find.text('Released'), findsOneWidget);
       expect(find.text("WHAT'S NEW"), findsOneWidget);
       expect(find.text('Smoother updates with wavy progress bar.'), findsOneWidget);
       expect(find.textContaining('DOWNLOAD ('), findsOneWidget);
