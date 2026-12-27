@@ -5,6 +5,7 @@ import '../services/drive_sync_service.dart';
 import '../services/storage_service.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/add_friend_dialog.dart';
+import '../widgets/ledger_ui.dart';
 import 'archived_friends_screen.dart';
 import 'friend_details_screen.dart';
 import 'settings_screen.dart';
@@ -212,9 +213,9 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
         return false;
       }
       if (isSearching &&
-          !friend.name
-              .toLowerCase()
-              .contains(_searchQuery.trim().toLowerCase())) {
+          !friend.name.toLowerCase().contains(
+            _searchQuery.trim().toLowerCase(),
+          )) {
         return false;
       }
       if (_filterMode == 'They Owe Me' &&
@@ -385,7 +386,6 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
           content: Text('Deleted ${friend.name}'),
           action: SnackBarAction(
             label: 'UNDO',
-            textColor: const Color(0xFFD71921),
             onPressed: () {
               _pendingDeleteTimer?.cancel();
               _pendingDeleteTimer = null;
@@ -450,8 +450,7 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
         .toList();
     if (selectedFriends.isEmpty) return;
 
-    final bool allAlreadyArchived =
-        selectedFriends.every((f) => f.isArchived);
+    final bool allAlreadyArchived = selectedFriends.every((f) => f.isArchived);
     final bool targetArchiveState = !allAlreadyArchived;
 
     final Map<String, bool> previousArchiveState = {
@@ -489,7 +488,6 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
         content: Text(label),
         action: SnackBarAction(
           label: 'UNDO',
-          textColor: const Color(0xFFD71921),
           onPressed: () {
             setState(() {
               for (final f in selectedFriends) {
@@ -519,82 +517,18 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
   }
 
   Widget _renderFriendRow(Friend friend) {
-    final colors = LedgerTheme.fallbackFor(isDark: widget.isDark);
-    final bool isSelected = _selectedFriendIds.contains(friend.id);
-    final Color? selectedTileColor = isSelected ? colors.selectedTile : null;
-
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-      selected: isSelected,
-      selectedTileColor: selectedTileColor,
-      tileColor: selectedTileColor,
-      leading: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          CircleAvatar(
-            backgroundColor: widget.isDark ? Colors.white : Colors.blue,
-            foregroundColor: widget.isDark ? Colors.black : Colors.white,
-            child: Text(friend.emoji, style: const TextStyle(fontSize: 24)),
-          ),
-          if (isSelected)
-            Positioned(
-              right: -2,
-              bottom: -2,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: colors.positive,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: colors.surface,
-                    width: 2,
-                  ),
-                ),
-                padding: const EdgeInsets.all(2),
-                child: const Icon(
-                  Icons.check,
-                  size: 12,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-        ],
-      ),
-      title: Text(
-        friend.name,
-        style: TextStyle(
-          fontWeight: FontWeight.bold,
-          fontSize: 18,
-          color: colors.textPrimary,
-        ),
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            "${friend.amountOwed.toStringAsFixed(2)} MAD",
-            style: TextStyle(
-              color: friend.amountOwed >= 0 ? colors.positive : colors.negative,
-              fontWeight: FontWeight.bold,
-              fontSize: 18,
-              fontFamily: colors.monoFontFamily,
-            ),
-          ),
-          if (friend.isArchived) ...[
-            const SizedBox(width: 8),
-            Icon(
-              Icons.archive_outlined,
-              size: 20,
-              color: widget.isDark ? Colors.grey[400] : Colors.grey[600],
-            ),
-          ],
-        ],
-      ),
+    return FriendTile(
+      key: ValueKey(friend.id),
+      friend: friend,
+      isDark: widget.isDark,
+      isSelected: _selectedFriendIds.contains(friend.id),
       onTap: () => _handleFriendClick(friend),
       onLongPress: () => _toggleSelection(friend),
     );
   }
 
   Widget _buildCloudStatusButton() {
+    final colors = LedgerTheme.fallbackFor(isDark: widget.isDark);
     final status = _syncService.status;
     final IconData icon;
     final Color color;
@@ -603,23 +537,23 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
     switch (status) {
       case DriveSyncStatus.disconnected:
         icon = Icons.cloud_off_outlined;
-        color = widget.isDark ? Colors.grey : Colors.grey.shade600;
+        color = colors.textSecondary;
         tooltip = 'Cloud sync off — tap to set up';
       case DriveSyncStatus.syncing:
         icon = Icons.cloud_sync_outlined;
-        color = const Color(0xFFD71921);
+        color = colors.negative;
         tooltip = 'Syncing with Google Drive...';
       case DriveSyncStatus.synced:
         icon = Icons.cloud_done_outlined;
-        color = Colors.green;
+        color = colors.positive;
         tooltip = 'Synced with Google Drive — tap to sync now';
       case DriveSyncStatus.pendingOffline:
         icon = Icons.cloud_upload_outlined;
-        color = Colors.orange;
+        color = colors.warning;
         tooltip = 'Changes waiting to sync — tap to retry';
       case DriveSyncStatus.error:
         icon = Icons.cloud_off;
-        color = const Color(0xFFD71921);
+        color = colors.negative;
         tooltip = 'Sync issue — tap to open Settings';
     }
 
@@ -632,19 +566,19 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
               child: Stack(
                 alignment: Alignment.center,
                 children: [
-                  const SizedBox(
+                  SizedBox(
                     width: 20,
                     height: 20,
                     child: CircularProgressIndicator(
                       strokeWidth: 1.8,
-                      color: Color(0xFFD71921),
+                      color: color,
                     ),
                   ),
                   Icon(icon, size: 12, color: color),
                 ],
               ),
             )
-          : Icon(icon, size: 20, color: color),
+          : Icon(icon, size: 22, color: color),
       tooltip: tooltip,
       onPressed: () async {
         if (status == DriveSyncStatus.disconnected ||
@@ -674,8 +608,10 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
         } else if (updatedStatus == DriveSyncStatus.error) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(_syncService.lastErrorMessage ?? 'Cloud sync failed'),
-              backgroundColor: const Color(0xFFD71921),
+              content: Text(
+                _syncService.lastErrorMessage ?? 'Cloud sync failed',
+              ),
+              backgroundColor: LedgerColors.nothingRed,
             ),
           );
         }
@@ -698,7 +634,7 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
           tooltip: 'Clear selection',
           onPressed: _clearSelection,
         ),
-        title: Text('${_selectedFriendIds.length}'),
+        title: Text('${_selectedFriendIds.length} selected'),
         centerTitle: false,
         actions: [
           IconButton(
@@ -715,43 +651,13 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
     }
 
     return AppBar(
-      leading: _buildCloudStatusButton(),
       title: const Text("LEDGER"),
       actions: [
-        PopupMenuButton<String>(
-          icon: const Icon(Icons.sort),
-          tooltip: 'Sort',
-          onSelected: (value) {
-            setState(() {
-              _sortMode = value;
-              _filteredFriends = _applyFiltersAndSort(_friends);
-            });
-          },
-          itemBuilder: (context) => const [
-            PopupMenuItem(value: 'Name', child: Text('Sort by Name')),
-            PopupMenuItem(value: 'Amount', child: Text('Sort by Amount')),
-            PopupMenuItem(value: 'Date', child: Text('Sort by Date')),
-          ],
-        ),
-        PopupMenuButton<String>(
-          icon: const Icon(Icons.filter_list),
-          tooltip: 'Filter',
-          onSelected: (value) {
-            setState(() {
-              _filterMode = value;
-              _filteredFriends = _applyFiltersAndSort(_friends);
-            });
-          },
-          itemBuilder: (context) => const [
-            PopupMenuItem(value: 'All', child: Text('All Friends')),
-            PopupMenuItem(value: 'They Owe Me', child: Text('They Owe Me')),
-            PopupMenuItem(value: 'I Owe', child: Text('I Owe')),
-          ],
-        ),
+        _buildCloudStatusButton(),
         IconButton(
           icon: Badge(
             isLabelVisible: archivedCount > 0,
-            backgroundColor: const Color(0xFFD71921),
+            backgroundColor: LedgerColors.nothingRed,
             label: Text(
               '$archivedCount',
               style: const TextStyle(color: Colors.white, fontSize: 10),
@@ -762,10 +668,11 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
           onPressed: _handleArchiveClick,
         ),
         IconButton(
-          icon: const Icon(Icons.settings),
+          icon: const Icon(Icons.settings_outlined),
           tooltip: 'Settings',
           onPressed: _handleSettingsClick,
         ),
+        const SizedBox(width: 4),
       ],
     );
   }
@@ -775,7 +682,7 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
     if (_isLoading) {
       return const Scaffold(
         body: Center(
-          child: CircularProgressIndicator(color: Color(0xFFD71921)),
+          child: CircularProgressIndicator(color: LedgerColors.nothingRed),
         ),
       );
     }
@@ -786,7 +693,6 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
     final double totalIOwe = _friends
         .where((f) => !f.isArchived && f.amountOwed < 0)
         .fold(0.0, (sum, f) => sum + f.amountOwed.abs());
-    final double netBalance = totalOwedToMe - totalIOwe;
     final int archivedCount = _friends.where((f) => f.isArchived).length;
 
     return PopScope(
@@ -798,119 +704,244 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
       },
       child: Scaffold(
         appBar: _buildAppBar(archivedCount),
-        body: Column(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(16),
-              color: widget.isDark ? const Color(0xFF1A1A1A) : Colors.grey[200],
-              child: Column(
+        body: CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+              sliver: SliverList.list(
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: [
-                      _buildSummaryCard('They Owe', totalOwedToMe, Colors.green),
-                      _buildSummaryCard(
-                        'I Owe',
-                        totalIOwe,
-                        widget.isDark ? const Color(0xFFD71921) : Colors.red,
-                      ),
-                      _buildSummaryCard(
-                        'Net',
-                        netBalance,
-                        netBalance >= 0
-                            ? Colors.green
-                            : (widget.isDark
-                                  ? const Color(0xFFD71921)
-                                  : Colors.red),
-                      ),
-                    ],
+                  _BalanceSummary(
+                    owedToMe: totalOwedToMe,
+                    iOwe: totalIOwe,
+                    isDark: widget.isDark,
                   ),
                   const SizedBox(height: 12),
-                  TextField(
-                    controller: _searchController,
-                    decoration: InputDecoration(
-                      hintText: 'Search friends...',
-                      prefixIcon: const Icon(Icons.search),
-                      suffixIcon: _searchQuery.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear),
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() {
-                                  _searchQuery = '';
-                                  _filteredFriends = _applyFiltersAndSort(
-                                    _friends,
-                                  );
-                                });
-                              },
-                            )
-                          : null,
-                      filled: true,
-                      fillColor: widget.isDark ? Colors.black : Colors.white,
-                    ),
-                    onChanged: (value) {
-                      setState(() {
-                        _searchQuery = value;
-                        _filteredFriends = _applyFiltersAndSort(_friends);
-                      });
-                    },
-                  ),
+                  _buildSearchField(),
+                  const SizedBox(height: 4),
+                  _buildFilterBar(),
                 ],
               ),
             ),
-            Expanded(
-              child: _filteredFriends.isEmpty
-                  ? Center(
-                      child: Text(
-                        _searchQuery.isNotEmpty || _filterMode != 'All'
-                            ? 'No friends match your filters'
-                            : (archivedCount > 0
-                                  ? 'All friends are archived'
-                                  : 'No friends yet'),
-                        style: const TextStyle(
-                          color: Colors.grey,
-                          fontSize: 16,
-                        ),
-                      ),
-                    )
-                  : ListView.builder(
-                      itemCount: _filteredFriends.length,
-                      itemBuilder: (context, index) {
-                        return _renderFriendRow(_filteredFriends[index]);
-                      },
-                    ),
-            ),
+            if (_filteredFriends.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: _buildEmptyState(archivedCount),
+              )
+            else
+              SliverPadding(
+                // Keeps the last row clear of the floating action button.
+                padding: const EdgeInsets.only(bottom: 88),
+                sliver: SliverList.builder(
+                  itemCount: _filteredFriends.length,
+                  itemBuilder: (context, index) =>
+                      _renderFriendRow(_filteredFriends[index]),
+                ),
+              ),
           ],
         ),
         floatingActionButton: FloatingActionButton(
           onPressed: _showAddFriendDialog,
+          tooltip: 'Add friend',
           child: const Icon(Icons.add),
         ),
       ),
     );
   }
 
-  Widget _buildSummaryCard(String label, double amount, Color color) {
+  Widget _buildSearchField() {
     final colors = LedgerTheme.fallbackFor(isDark: widget.isDark);
-    return Column(
+    return TextField(
+      controller: _searchController,
+      textInputAction: TextInputAction.search,
+      decoration: InputDecoration(
+        hintText: 'Search friends...',
+        prefixIcon: const Icon(Icons.search),
+        suffixIcon: _searchQuery.isNotEmpty
+            ? IconButton(
+                icon: const Icon(Icons.clear),
+                tooltip: 'Clear search',
+                onPressed: () {
+                  _searchController.clear();
+                  setState(() {
+                    _searchQuery = '';
+                    _filteredFriends = _applyFiltersAndSort(_friends);
+                  });
+                },
+              )
+            : null,
+        filled: true,
+        fillColor: colors.surfaceElevated,
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(vertical: 10),
+      ),
+      onChanged: (value) {
+        setState(() {
+          _searchQuery = value;
+          _filteredFriends = _applyFiltersAndSort(_friends);
+        });
+      },
+    );
+  }
+
+  Widget _buildFilterBar() {
+    final colors = LedgerTheme.fallbackFor(isDark: widget.isDark);
+    const filters = {
+      'All': 'All',
+      'They Owe Me': 'They owe me',
+      'I Owe': 'I owe',
+    };
+
+    return Row(
       children: [
-        Text(
-          label,
-          style: const TextStyle(
-            color: Colors.grey,
-            fontSize: 12,
-            fontWeight: FontWeight.bold,
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final MapEntry(key: mode, value: label) in filters.entries)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      label: Text(label),
+                      selected: _filterMode == mode,
+                      showCheckmark: false,
+                      visualDensity: VisualDensity.compact,
+                      labelPadding: const EdgeInsets.symmetric(horizontal: 6),
+                      shape: const StadiumBorder(),
+                      side: BorderSide(color: colors.border),
+                      backgroundColor: colors.surfaceElevated,
+                      selectedColor: colors.textPrimary,
+                      labelStyle: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: _filterMode == mode
+                            ? colors.surface
+                            : colors.textPrimary,
+                      ),
+                      onSelected: (_) {
+                        setState(() {
+                          _filterMode = mode;
+                          _filteredFriends = _applyFiltersAndSort(_friends);
+                        });
+                      },
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
-        const SizedBox(height: 4),
-        Text(
-          '${amount.toStringAsFixed(2)} MAD',
-          style: TextStyle(
-            color: color,
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-            fontFamily: colors.monoFontFamily,
+        PopupMenuButton<String>(
+          tooltip: 'Sort',
+          initialValue: _sortMode,
+          onSelected: (value) {
+            setState(() {
+              _sortMode = value;
+              _filteredFriends = _applyFiltersAndSort(_friends);
+            });
+          },
+          itemBuilder: (context) => const [
+            PopupMenuItem(value: 'Name', child: Text('Sort by Name')),
+            PopupMenuItem(value: 'Amount', child: Text('Sort by Amount')),
+            PopupMenuItem(value: 'Date', child: Text('Sort by Date')),
+          ],
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.sort, size: 18, color: colors.textSecondary),
+                const SizedBox(width: 6),
+                Text(
+                  _sortMode,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: colors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
           ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildEmptyState(int archivedCount) {
+    if (_searchQuery.isNotEmpty || _filterMode != 'All') {
+      return EmptyState(
+        icon: Icons.search_off,
+        title: 'No friends match your filters',
+        isDark: widget.isDark,
+      );
+    }
+    if (archivedCount > 0) {
+      return EmptyState(
+        icon: Icons.done_all,
+        title: 'All friends are archived',
+        message: 'Everyone is settled or tucked away in the archive.',
+        isDark: widget.isDark,
+      );
+    }
+    return EmptyState(
+      icon: Icons.people_outline,
+      title: 'No friends yet',
+      message: 'Tap + to add someone and record who owes what.',
+      isDark: widget.isDark,
+    );
+  }
+}
+
+/// Compact totals row: what friends owe, what I owe, and the difference.
+class _BalanceSummary extends StatelessWidget {
+  final double owedToMe;
+  final double iOwe;
+  final bool isDark;
+
+  const _BalanceSummary({
+    required this.owedToMe,
+    required this.iOwe,
+    required this.isDark,
+  });
+
+  Widget _total(LedgerColors colors, String label, double amount, Color color) {
+    return Expanded(
+      child: Column(
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: colors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 3),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: MoneyText(amount, color: color, fontSize: 16),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = LedgerTheme.fallbackFor(isDark: isDark);
+    final net = owedToMe - iOwe;
+
+    return Row(
+      children: [
+        _total(colors, 'They Owe', owedToMe, colors.positive),
+        const SizedBox(width: 8),
+        _total(colors, 'I Owe', iOwe, colors.negative),
+        const SizedBox(width: 8),
+        _total(
+          colors,
+          'Net',
+          net,
+          net < -0.005 ? colors.negative : colors.positive,
         ),
       ],
     );

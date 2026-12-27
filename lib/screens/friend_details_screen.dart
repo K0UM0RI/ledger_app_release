@@ -3,6 +3,7 @@ import '../models/friend.dart';
 import '../models/transaction.dart';
 import '../services/pdf_service.dart';
 import '../theme/ledger_theme.dart';
+import '../widgets/ledger_ui.dart';
 import '../widgets/quick_calculator_tab.dart';
 import '../widgets/transaction_dialogs.dart';
 
@@ -62,11 +63,7 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
         onSave: (double amount, String reason) {
           setState(() {
             widget.friend.addTransaction(
-              Transaction(
-                amount: amount,
-                date: DateTime.now(),
-                reason: reason,
-              ),
+              Transaction(amount: amount, date: DateTime.now(), reason: reason),
             );
             if (clearCalculatorOnSave) {
               _calculatorController.reset();
@@ -102,19 +99,19 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
                 children: [
                   Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.all(10),
+                    padding: const EdgeInsets.all(12),
                     margin: const EdgeInsets.only(bottom: 12),
                     decoration: BoxDecoration(
-                      color: colors.accent.withValues(alpha: 0.14),
+                      color: colors.negative.withValues(alpha: 0.10),
                       border: Border.all(
-                        color: colors.accent.withValues(alpha: 0.6),
+                        color: colors.negative.withValues(alpha: 0.4),
                       ),
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
                       "Warning: ${widget.friend.name} still has an active balance of $signedBal.",
                       style: TextStyle(
-                        color: colors.accent,
+                        color: colors.negative,
                         fontWeight: FontWeight.w600,
                         fontSize: 13,
                       ),
@@ -132,12 +129,12 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
               ),
         actions: [
           TextButton(
-            child: const Text("CANCEL", style: TextStyle(color: Colors.grey)),
+            child: const Text("CANCEL"),
             onPressed: () => Navigator.pop(context),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: colors.accent),
-            child: const Text("DELETE", style: TextStyle(color: Colors.white)),
+            child: const Text("DELETE"),
             onPressed: () {
               Navigator.pop(context);
               widget.onDelete?.call();
@@ -168,12 +165,15 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
         ),
         actions: [
           TextButton(
-            child: const Text("CANCEL", style: TextStyle(color: Colors.grey)),
+            child: const Text("CANCEL"),
             onPressed: () => Navigator.pop(context),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: colors.positive),
-            child: const Text("SETTLE", style: TextStyle(color: Colors.white)),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: colors.positive,
+              foregroundColor: colors.onPositive,
+            ),
+            child: const Text("SETTLE"),
             onPressed: () {
               setState(() {
                 widget.friend.addTransaction(
@@ -230,10 +230,8 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
   void _showCorrectionHistoryDialog(Transaction tx) {
     showDialog(
       context: context,
-      builder: (ctx) => CorrectionHistoryDialog(
-        transaction: tx,
-        isDark: widget.isDark,
-      ),
+      builder: (ctx) =>
+          CorrectionHistoryDialog(transaction: tx, isDark: widget.isDark),
     );
   }
 
@@ -248,60 +246,77 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
     LedgerColors colors, {
     bool isInsideCycle = false,
   }) {
-    return ListTile(
-      contentPadding: EdgeInsets.symmetric(
-        horizontal: isInsideCycle ? 16 : 20,
-        vertical: isInsideCycle ? 2 : 4,
-      ),
-      dense: isInsideCycle,
+    final bool isLent = tx.amount >= 0;
+    final Color color = isLent ? colors.positive : colors.negative;
+
+    final tile = ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+      dense: true,
+      visualDensity: const VisualDensity(vertical: -2),
+      horizontalTitleGap: 12,
       onTap: () => _editTransactionDialog(tx),
       onLongPress: () => _editTransactionDialog(tx),
-      leading: Icon(
-        tx.amount >= 0 ? Icons.arrow_back : Icons.arrow_forward,
-        color: tx.amount >= 0 ? colors.positive : colors.negative,
-        size: isInsideCycle ? 20 : 24,
+      leading: Container(
+        width: isInsideCycle ? 28 : 34,
+        height: isInsideCycle ? 28 : 34,
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.12),
+          shape: BoxShape.circle,
+        ),
+        // Money going out to them, or coming in to me.
+        child: Icon(
+          isLent ? Icons.north_east : Icons.south_west,
+          color: color,
+          size: isInsideCycle ? 14 : 16,
+        ),
       ),
       title: Text(
         tx.reason,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
         style: TextStyle(
+          fontSize: isInsideCycle ? 13 : 14,
           fontWeight: FontWeight.w600,
           color: colors.textPrimary,
         ),
       ),
       subtitle: Text(
         "${tx.date.toString().substring(0, 16)}${tx.isEdited ? ' (edited)' : ''}",
-        style: const TextStyle(color: Colors.grey),
+        style: TextStyle(fontSize: 12, color: colors.textSecondary),
       ),
-      trailing: Text(
-        "${tx.amount.toStringAsFixed(2)} MAD",
-        style: TextStyle(
-          fontWeight: FontWeight.bold,
-          fontSize: isInsideCycle ? 14 : 15,
-          fontFamily: colors.monoFontFamily,
-          color: colors.textPrimary,
+      trailing: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.sizeOf(context).width * 0.4,
+        ),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: MoneyText(
+            tx.amount,
+            signed: true,
+            color: color,
+            fontSize: isInsideCycle ? 13 : 15,
+          ),
         ),
       ),
+    );
+
+    if (isInsideCycle) return tile;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+      child: LedgerCard(isDark: widget.isDark, child: tile),
     );
   }
 
   Widget _buildSettledCycleCard(TransactionCycle cycle, LedgerColors colors) {
     final bool isExpanded = _expandedSettledCycles.contains(cycle.cycleNumber);
-    final Color cardBg = widget.isDark
-        ? const Color(0xFF141414)
-        : Colors.grey.shade100;
     final count = cycle.transactions.length;
     final txLabel = count == 1 ? "1 transaction" : "$count transactions";
     final cycleTxsNewestFirst = cycle.transactions.reversed.toList();
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-      child: Material(
-        color: cardBg,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: colors.border, width: 1),
-        ),
-        clipBehavior: Clip.antiAlias,
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+      child: LedgerCard(
+        isDark: widget.isDark,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -318,7 +333,7 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
-                  vertical: 12,
+                  vertical: 10,
                 ),
                 child: Row(
                   children: [
@@ -335,39 +350,35 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
                           Text(
                             _formatCycleDateRange(cycle),
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: 13,
                               fontWeight: FontWeight.bold,
-                              letterSpacing: 1.0,
+                              letterSpacing: 0.4,
                               color: colors.textPrimary,
                             ),
                           ),
                           const SizedBox(height: 3),
                           Text(
                             txLabel,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
-                              color: Colors.grey,
+                              color: colors.textSecondary,
                             ),
                           ),
                         ],
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Text(
-                      "${cycle.totalVolume.toStringAsFixed(2)} MAD",
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        fontFamily: colors.monoFontFamily,
-                        color: colors.positive,
-                      ),
+                    MoneyText(
+                      cycle.totalVolume,
+                      color: colors.textSecondary,
+                      fontSize: 14,
                     ),
                     const SizedBox(width: 4),
                     Icon(
                       isExpanded
                           ? Icons.keyboard_arrow_up
                           : Icons.keyboard_arrow_down,
-                      color: Colors.grey,
+                      color: colors.textSecondary,
                       size: 20,
                     ),
                   ],
@@ -377,13 +388,70 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
             if (isExpanded) ...[
               Divider(height: 1, thickness: 1, color: colors.border),
               ...cycleTxsNewestFirst.map(
-                (tx) => _buildTransactionTile(
-                  tx,
-                  colors,
-                  isInsideCycle: true,
-                ),
+                (tx) => _buildTransactionTile(tx, colors, isInsideCycle: true),
               ),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBalanceCard(LedgerColors colors) {
+    final friend = widget.friend;
+    final (String label, Color color) = friend.hasZeroBalance
+        ? ('All settled', colors.textPrimary)
+        : friend.amountOwed > 0
+        ? ('${friend.name} owes you', colors.positive)
+        : ('You owe ${friend.name}', colors.negative);
+
+    return LedgerCard(
+      isDark: widget.isDark,
+      radius: 16,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        // Wraps the button under the balance when they don't fit side by side.
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 10,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 13, color: colors.textSecondary),
+                ),
+                const SizedBox(height: 2),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: MoneyText(
+                    friend.amountOwed.abs(),
+                    color: color,
+                    fontSize: 24,
+                  ),
+                ),
+              ],
+            ),
+            if (!friend.hasZeroBalance)
+              Tooltip(
+                message: "Settle Up",
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: colors.surfaceSubtle,
+                    foregroundColor: colors.textPrimary,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                  ),
+                  icon: const Icon(Icons.handshake, size: 16),
+                  label: const Text("SETTLE UP"),
+                  onPressed: _settleUp,
+                ),
+              ),
           ],
         ),
       ),
@@ -393,15 +461,15 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
   @override
   Widget build(BuildContext context) {
     final colors = LedgerTheme.fallbackFor(isDark: widget.isDark);
-    final headerTextColor = widget.isDark ? Colors.white54 : Colors.grey[600];
 
     final allCycles = widget.friend.transactionCycles;
     final settledCycles = allCycles.where((c) => c.isSettled).toList();
     final TransactionCycle? activeCycle =
         allCycles.isNotEmpty && !allCycles.last.isSettled
-            ? allCycles.last
-            : null;
-    final bool allSettledExpanded = settledCycles.isNotEmpty &&
+        ? allCycles.last
+        : null;
+    final bool allSettledExpanded =
+        settledCycles.isNotEmpty &&
         settledCycles.every(
           (c) => _expandedSettledCycles.contains(c.cycleNumber),
         );
@@ -413,39 +481,29 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          widget.friend.name.toUpperCase(),
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontWeight: FontWeight.bold, letterSpacing: 1.5),
+        titleSpacing: 0,
+        title: Row(
+          children: [
+            FriendAvatar(
+              friend: widget.friend,
+              isDark: widget.isDark,
+              radius: 14,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                widget.friend.name,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(letterSpacing: 0),
+              ),
+            ),
+          ],
         ),
         actions: [
           IconButton(
             icon: const Icon(Icons.picture_as_pdf_outlined),
             tooltip: "Share PDF",
             onPressed: _sharePdfStatement,
-          ),
-          if (!widget.friend.hasZeroBalance)
-            IconButton(
-              icon: const Icon(Icons.handshake),
-              color: colors.positive,
-              tooltip: "Settle Up",
-              onPressed: _settleUp,
-            ),
-          Center(
-            child: Padding(
-              padding: const EdgeInsets.only(right: 4.0),
-              child: Text(
-                "${widget.friend.amountOwed.toStringAsFixed(2)} MAD",
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  fontFamily: colors.monoFontFamily,
-                  color: widget.friend.amountOwed >= 0
-                      ? colors.positive
-                      : colors.negative,
-                ),
-              ),
-            ),
           ),
           PopupMenuButton<String>(
             key: const Key('friend_more_menu_button'),
@@ -463,13 +521,13 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
                   children: [
                     Icon(
                       Icons.delete_outline,
-                      color: colors.accent,
+                      color: colors.negative,
                       size: 20,
                     ),
                     const SizedBox(width: 10),
                     Text(
                       'Delete Friend',
-                      style: TextStyle(color: colors.accent),
+                      style: TextStyle(color: colors.negative),
                     ),
                   ],
                 ),
@@ -480,93 +538,89 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
         bottom: TabBar(
           controller: _tabController,
           indicatorColor: colors.accent,
-          labelColor: colors.accent,
-          unselectedLabelColor: Colors.grey,
+          indicatorSize: TabBarIndicatorSize.tab,
+          dividerColor: colors.border,
+          labelColor: colors.textPrimary,
+          unselectedLabelColor: colors.textSecondary,
+          labelStyle: const TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.bold,
+            letterSpacing: 1.0,
+          ),
           tabs: [
-            Tab(
-              icon: const Icon(Icons.receipt_long, size: 20),
-              text: "MONEY (${widget.friend.transactions.length})",
-            ),
-            const Tab(
-              icon: Icon(Icons.calculate_outlined, size: 20),
-              text: "CALCULATOR",
-            ),
+            Tab(text: "MONEY (${widget.friend.transactions.length})"),
+            const Tab(text: "CALCULATOR"),
           ],
         ),
       ),
       body: TabBarView(
         controller: _tabController,
         children: [
-          Column(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-                color: colors.surfaceSubtle,
-                width: double.infinity,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      "TRANSACTION HISTORY",
-                      style: TextStyle(
-                        color: headerTextColor,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 2,
-                        fontSize: 12,
-                      ),
-                    ),
-                    if (settledCycles.isNotEmpty)
-                      InkWell(
-                        onTap: () {
-                          setState(() {
-                            if (allSettledExpanded) {
-                              _expandedSettledCycles.clear();
-                            } else {
-                              _expandedSettledCycles.addAll(
-                                settledCycles.map((c) => c.cycleNumber),
-                              );
-                            }
-                          });
-                        },
-                        child: Text(
-                          allSettledExpanded ? "FOLD ALL" : "EXPAND ALL",
-                          style: TextStyle(
-                            color: colors.accent,
-                            fontWeight: FontWeight.bold,
-                            letterSpacing: 1.2,
-                            fontSize: 11,
+          CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                sliver: SliverToBoxAdapter(child: _buildBalanceCard(colors)),
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 2, 8, 0),
+                sliver: SliverToBoxAdapter(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: SectionLabel("HISTORY", isDark: widget.isDark),
+                        ),
+                        if (settledCycles.isNotEmpty)
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              foregroundColor: colors.textPrimary,
+                            ),
+                            onPressed: () {
+                              setState(() {
+                                if (allSettledExpanded) {
+                                  _expandedSettledCycles.clear();
+                                } else {
+                                  _expandedSettledCycles.addAll(
+                                    settledCycles.map((c) => c.cycleNumber),
+                                  );
+                                }
+                              });
+                            },
+                            child: Text(
+                              allSettledExpanded ? "FOLD ALL" : "EXPAND ALL",
+                            ),
                           ),
-                        ),
-                      ),
-                  ],
+                      ],
+                    ),
+                  ),
                 ),
               ),
-              Expanded(
-                child: ledgerItems.isEmpty
-                    ? const Center(
-                        child: Text(
-                          "No transactions recorded yet.",
-                          style: TextStyle(color: Colors.grey),
-                        ),
-                      )
-                    : ListView.builder(
-                        padding: const EdgeInsets.only(bottom: 84),
-                        itemCount: ledgerItems.length,
-                        itemBuilder: (context, index) {
-                          final item = ledgerItems[index];
-                          if (item is TransactionCycle) {
-                            return _buildSettledCycleCard(item, colors);
-                          }
-                          return _buildTransactionTile(
-                            item as Transaction,
-                            colors,
-                          );
-                        },
-                      ),
-              ),
+              if (ledgerItems.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: EmptyState(
+                    icon: Icons.receipt_long_outlined,
+                    title: "No transactions recorded yet.",
+                    message: "Add the first one with the button below.",
+                    isDark: widget.isDark,
+                  ),
+                )
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.only(bottom: 88),
+                  sliver: SliverList.builder(
+                    itemCount: ledgerItems.length,
+                    itemBuilder: (context, index) {
+                      final item = ledgerItems[index];
+                      if (item is TransactionCycle) {
+                        return _buildSettledCycleCard(item, colors);
+                      }
+                      return _buildTransactionTile(item as Transaction, colors);
+                    },
+                  ),
+                ),
             ],
           ),
           QuickCalculatorTab(
@@ -584,11 +638,11 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
         ],
       ),
       floatingActionButton: _tabController.index == 0
-          ? FloatingActionButton(
+          ? FloatingActionButton.extended(
               onPressed: () => _addTransaction(),
-              backgroundColor: colors.accent,
               tooltip: "Add Transaction",
-              child: const Icon(Icons.add_card),
+              icon: const Icon(Icons.add),
+              label: const Text("Add entry"),
             )
           : null,
     );

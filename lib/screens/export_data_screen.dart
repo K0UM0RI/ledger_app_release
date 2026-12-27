@@ -65,7 +65,7 @@ class _ExportDataPageState extends State<ExportDataPage> {
           return Column(
             children: [
               Padding(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                 child: Row(
                   children: [
                     Expanded(
@@ -83,16 +83,11 @@ class _ExportDataPageState extends State<ExportDataPage> {
                         await Clipboard.setData(ClipboardData(text: text));
                         if (!context.mounted) return;
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Copied to clipboard.'),
-                          ),
+                          const SnackBar(content: Text('Copied to clipboard.')),
                         );
                       },
-                      icon: const Icon(Icons.copy, color: Colors.white),
-                      label: const Text(
-                        "COPY",
-                        style: TextStyle(color: Colors.white),
-                      ),
+                      icon: const Icon(Icons.copy, size: 18),
+                      label: const Text("COPY"),
                     ),
                   ],
                 ),
@@ -100,13 +95,12 @@ class _ExportDataPageState extends State<ExportDataPage> {
               Expanded(
                 child: Container(
                   width: double.infinity,
-                  margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                  padding: const EdgeInsets.all(12),
+                  margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: widget.isDark
-                        ? colors.surfaceElevated
-                        : Colors.grey.shade100,
-                    borderRadius: BorderRadius.circular(8),
+                    color: colors.surfaceElevated,
+                    border: Border.all(color: colors.border),
+                    borderRadius: BorderRadius.circular(18),
                   ),
                   child: SingleChildScrollView(
                     child: SelectableText(
