@@ -92,7 +92,7 @@ jobs:
           if [ -f version.json ]; then
             prev_version="$(jq -r '.version // empty' version.json)"
           fi
-          bump_json="$(dart run scripts/release_metadata.dart bump --type "$BUMP_TYPE")"
+          bump_json="$(dart scripts/release_metadata.dart bump --type "$BUMP_TYPE" | tail -n 1)"
           new_version="$(echo "$bump_json" | jq -r '.version')"
           new_build="$(echo "$bump_json" | jq -r '.buildNumber')"
           echo "prev_version=$prev_version" >> "$GITHUB_OUTPUT"
@@ -142,7 +142,7 @@ jobs:
           PREV_VERSION: ${{ steps.version.outputs.prev_version }}
           RELEASE_NOTES: ${{ inputs.release_notes }}
         run: |
-          dart run scripts/release_metadata.dart stage \
+          dart scripts/release_metadata.dart stage \
             --version "$VERSION" \
             --build "$BUILD_NUMBER" \
             --repo "${{ github.repository }}" \
