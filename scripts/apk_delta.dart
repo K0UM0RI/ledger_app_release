@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:ledger_app/services/apk_delta.dart';
 
-/// CLI utility invoked by `scripts/pipeline.ps1` to create and verify
+/// CLI utility invoked by `.github/workflows/release.yml` to create and verify
 /// self-hosted APK binary delta patches (`LDGDIFF1`).
 ///
 /// Usage:

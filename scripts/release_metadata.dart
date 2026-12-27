@@ -252,7 +252,7 @@ String renderTemplate(String template, Map<String, String> tokens) {
   return result;
 }
 
-/// Formats byte counts matching `scripts/release_config.ps1` (`{0:N2} MB`).
+/// Formats byte counts as megabytes (`12.34 MB`).
 String _formatMb(int bytes) =>
     '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB';
 
