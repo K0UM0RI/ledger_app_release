@@ -775,12 +775,34 @@ class _UpdatesPageState extends State<UpdatesPage> with WidgetsBindingObserver {
               ],
               if (errorMessage.isNotEmpty) ...[
                 const SizedBox(height: 14),
-                Text(
-                  errorMessage,
-                  style: TextStyle(
-                    fontSize: 13,
-                    height: 1.45,
-                    color: colors.textSecondary,
+                Container(
+                  key: const Key('updates_error_banner'),
+                  child: IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Container(
+                          width: 3,
+                          decoration: BoxDecoration(
+                            color: _phase == _UpdatesPhase.permissionRequired
+                                ? colors.warning
+                                : colors.negative,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            errorMessage,
+                            style: TextStyle(
+                              fontSize: 13,
+                              height: 1.45,
+                              color: colors.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],

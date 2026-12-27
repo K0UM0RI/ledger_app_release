@@ -15,7 +15,7 @@ String formatMad(double value, {bool signed = false}) {
 
 /// Short label for how long ago [date] was, e.g. `Today` or `3 days ago`.
 String formatRelativeDay(DateTime date, {DateTime? now}) {
-  final today = now ?? DateTime.now();
+  final today = (now ?? DateTime.now()).toLocal();
   final local = date.toLocal();
   // UTC dates avoid 23/25 hour days around daylight-saving changes.
   final days = DateTime.utc(
