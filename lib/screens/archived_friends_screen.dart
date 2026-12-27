@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/friend.dart';
 import '../theme/ledger_theme.dart';
+import '../widgets/ledger_ui.dart';
 
 class ArchivedFriendsPage extends StatefulWidget {
   final List<Friend> friends;
@@ -75,7 +76,6 @@ class _ArchivedFriendsPageState extends State<ArchivedFriendsPage> {
         ),
         action: SnackBarAction(
           label: 'UNDO',
-          textColor: LedgerColors.nothingRed,
           onPressed: () {
             setState(() {
               for (final f in selected) {
@@ -109,7 +109,7 @@ class _ArchivedFriendsPageState extends State<ArchivedFriendsPage> {
                   tooltip: 'Clear selection',
                   onPressed: _clearSelection,
                 ),
-                title: Text('${_selectedIds.length}'),
+                title: Text('${_selectedIds.length} selected'),
                 centerTitle: false,
                 actions: [
                   IconButton(
@@ -122,31 +122,25 @@ class _ArchivedFriendsPageState extends State<ArchivedFriendsPage> {
             : AppBar(title: const Text("ARCHIVED")),
         body: Column(
           children: [
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              color: widget.isDark ? const Color(0xFF141414) : Colors.grey[200],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Icon(
-                    Icons.archive_outlined,
+                    Icons.info_outline,
                     size: 16,
-                    color: widget.isDark ? Colors.grey[400] : Colors.grey[700],
+                    color: colors.textSecondary,
                   ),
                   const SizedBox(width: 8),
-                  Flexible(
+                  Expanded(
                     child: Text(
                       widget.autoArchiveZeroBalance
                           ? "Friends with 0.00 MAD balance are archived automatically"
                           : "Hold on a friend to unarchive",
                       style: TextStyle(
-                        fontSize: 12,
-                        color: widget.isDark
-                            ? Colors.grey[400]
-                            : Colors.grey[700],
+                        fontSize: 13,
+                        color: colors.textSecondary,
                       ),
-                      textAlign: TextAlign.center,
                     ),
                   ),
                 ],
@@ -154,97 +148,21 @@ class _ArchivedFriendsPageState extends State<ArchivedFriendsPage> {
             ),
             Expanded(
               child: archived.isEmpty
-                  ? const Center(
-                      child: Text(
-                        "No archived friends",
-                        style: TextStyle(color: Colors.grey, fontSize: 16),
-                      ),
+                  ? EmptyState(
+                      icon: Icons.archive_outlined,
+                      title: "No archived friends",
+                      isDark: widget.isDark,
                     )
                   : ListView.builder(
+                      padding: const EdgeInsets.only(bottom: 16),
                       itemCount: archived.length,
                       itemBuilder: (context, index) {
                         final friend = archived[index];
-                        final isSelected = _selectedIds.contains(friend.id);
-                        final selectedTileColor =
-                            isSelected ? colors.selectedTile : null;
-
-                        return ListTile(
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 20,
-                            vertical: 8,
-                          ),
-                          selected: isSelected,
-                          selectedTileColor: selectedTileColor,
-                          tileColor: selectedTileColor,
-                          leading: Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              CircleAvatar(
-                                backgroundColor:
-                                    widget.isDark ? Colors.white : Colors.blue,
-                                foregroundColor: widget.isDark
-                                    ? Colors.black
-                                    : Colors.white,
-                                child: Text(
-                                  friend.emoji,
-                                  style: const TextStyle(fontSize: 24),
-                                ),
-                              ),
-                              if (isSelected)
-                                Positioned(
-                                  right: -2,
-                                  bottom: -2,
-                                  child: Container(
-                                    decoration: BoxDecoration(
-                                      color: colors.positive,
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: colors.surface,
-                                        width: 2,
-                                      ),
-                                    ),
-                                    padding: const EdgeInsets.all(2),
-                                    child: const Icon(
-                                      Icons.check,
-                                      size: 12,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                          title: Text(
-                            friend.name,
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 18,
-                              color: colors.textPrimary,
-                            ),
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                "${friend.amountOwed.toStringAsFixed(2)} MAD",
-                                style: TextStyle(
-                                  color: friend.amountOwed >= 0
-                                      ? colors.positive
-                                      : colors.negative,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 18,
-                                  fontFamily: colors.monoFontFamily,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Icon(
-                                Icons.archive_outlined,
-                                size: 20,
-                                color: widget.isDark
-                                    ? Colors.grey[400]
-                                    : Colors.grey[600],
-                              ),
-                            ],
-                          ),
+                        return FriendTile(
+                          key: ValueKey(friend.id),
+                          friend: friend,
+                          isDark: widget.isDark,
+                          isSelected: _selectedIds.contains(friend.id),
                           onTap: () async {
                             if (_selectedIds.isNotEmpty) {
                               _toggleSelection(friend);

@@ -13,8 +13,7 @@ class UpdateDetailTileData {
   });
 }
 
-/// Flat update metadata card showing a version header and key/value rows,
-/// styled for Ledger's dark Nothing OS and light themes.
+/// Version and release details as plain key/value rows split by dividers.
 class UpdateInfoCard extends StatelessWidget {
   final bool isDark;
   final String versionLabel;
@@ -33,118 +32,68 @@ class UpdateInfoCard extends StatelessWidget {
     required this.details,
   });
 
+  Widget _row(LedgerColors colors, String label, List<Widget> value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 11),
+      child: Row(
+        children: [
+          Text(
+            label,
+            style: TextStyle(fontSize: 14, color: colors.textSecondary),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              children: value,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = LedgerTheme.fallbackFor(isDark: isDark);
-    final surfaceColor =
-        isDark ? const Color(0xFF111111) : Colors.grey.shade100;
+    final valueStyle = TextStyle(
+      fontSize: 14,
+      fontWeight: FontWeight.w600,
+      color: colors.textPrimary,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final badge = badgeText ?? '';
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: surfaceColor,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colors.border),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                versionLabel.toUpperCase(),
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 1.6,
-                  color: colors.textSecondary,
-                ),
-              ),
-              if (badgeText != null && badgeText!.isNotEmpty)
-                Text(
-                  badgeText!.toUpperCase(),
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 1.0,
-                    fontFamily: colors.monoFontFamily,
-                    color: badgeColor ?? colors.accent,
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              versionValue,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _row(colors, versionLabel, [
+          if (badge.isNotEmpty)
+            Text(
+              badge.toUpperCase(),
               style: TextStyle(
-                fontSize: 28,
+                fontSize: 11,
                 fontWeight: FontWeight.bold,
-                letterSpacing: -0.5,
-                fontFamily: colors.monoFontFamily,
-                color: colors.textPrimary,
+                letterSpacing: 0.6,
+                color: badgeColor ?? colors.accent,
               ),
             ),
-          ),
-          if (details.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            Divider(height: 1, thickness: 1, color: colors.border),
-            for (int i = 0; i < details.length; i++) ...[
-              if (i > 0) Divider(height: 1, thickness: 1, color: colors.border),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      details[i].label,
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: colors.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            details[i].value,
-                            textAlign: TextAlign.end,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              fontFamily: colors.monoFontFamily,
-                              color: colors.textPrimary,
-                            ),
-                          ),
-                          if (details[i].sublabel != null &&
-                              details[i].sublabel!.isNotEmpty) ...[
-                            const SizedBox(height: 2),
-                            Text(
-                              details[i].sublabel!,
-                              textAlign: TextAlign.end,
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: colors.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+          Text(versionValue, style: valueStyle),
+        ]),
+        for (final detail in details) ...[
+          Divider(height: 1, thickness: 1, color: colors.border),
+          _row(colors, detail.label, [
+            if ((detail.sublabel ?? '').isNotEmpty)
+              Text(
+                detail.sublabel!,
+                style: TextStyle(fontSize: 12, color: colors.textSecondary),
               ),
-            ],
-          ],
+            Text(detail.value, textAlign: TextAlign.end, style: valueStyle),
+          ]),
         ],
-      ),
+      ],
     );
   }
 }

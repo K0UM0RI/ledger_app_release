@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/transaction.dart';
 import '../theme/ledger_theme.dart';
+import 'ledger_ui.dart';
 
 class AddTransactionDialog extends StatefulWidget {
   final bool isDark;
@@ -29,7 +30,9 @@ class _AddTransactionDialogState extends State<AddTransactionDialog> {
   @override
   void initState() {
     super.initState();
-    _amountController = TextEditingController(text: widget.prefilledAmount ?? '');
+    _amountController = TextEditingController(
+      text: widget.prefilledAmount ?? '',
+    );
     _isGiving = widget.initialIsGiving;
   }
 
@@ -55,78 +58,61 @@ class _AddTransactionDialogState extends State<AddTransactionDialog> {
         ),
       ),
       content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextField(
-              controller: _amountController,
-              decoration: InputDecoration(
-                labelText: "AMOUNT (MAD)",
-                errorText: _amountError,
-                errorStyle: TextStyle(
-                  color: colors.accent,
-                  fontWeight: FontWeight.w600,
+        // Room for the floating label of the first field.
+        padding: const EdgeInsets.only(top: 8),
+        child: SizedBox(
+          width: 400,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: _amountController,
+                decoration: InputDecoration(
+                  labelText: "AMOUNT (MAD)",
+                  errorText: _amountError,
+                  errorStyle: TextStyle(
+                    color: colors.negative,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                autofocus: widget.prefilledAmount == null,
+                onChanged: (_) {
+                  if (_amountError != null) {
+                    setState(() => _amountError = null);
+                  }
+                },
               ),
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              autofocus: widget.prefilledAmount == null,
-              onChanged: (_) {
-                if (_amountError != null) {
-                  setState(() => _amountError = null);
-                }
-              },
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _reasonController,
-              decoration: const InputDecoration(labelText: "REASON"),
-              autofocus: widget.prefilledAmount != null,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              _isGiving
-                  ? "I owe them (Borrowed money)"
-                  : "They owe me (Lent money)",
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 13,
-                color: statusColor,
+              const SizedBox(height: 12),
+              TextField(
+                controller: _reasonController,
+                decoration: const InputDecoration(labelText: "REASON"),
+                autofocus: widget.prefilledAmount != null,
               ),
-            ),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                const Text(
-                  "Lent (+)",
-                  style: TextStyle(color: Colors.grey, fontSize: 13),
-                ),
-                Switch(
-                  activeThumbColor: colors.accent,
-                  inactiveThumbColor: colors.positive,
-                  activeTrackColor: colors.accent.withValues(alpha: 0.4),
-                  inactiveTrackColor: colors.positive.withValues(alpha: 0.4),
-                  value: _isGiving,
-                  onChanged: (val) => setState(() => _isGiving = val),
-                ),
-                const Text(
-                  "Borrowed (-)",
-                  style: TextStyle(color: Colors.grey, fontSize: 13),
-                ),
-              ],
-            ),
-          ],
+              const SizedBox(height: 16),
+              DirectionToggle(
+                isGiving: _isGiving,
+                isDark: widget.isDark,
+                onChanged: (val) => setState(() => _isGiving = val),
+              ),
+            ],
+          ),
         ),
       ),
       actions: [
         TextButton(
-          child: const Text("CANCEL", style: TextStyle(color: Colors.grey)),
+          child: const Text("CANCEL"),
           onPressed: () => Navigator.pop(context),
         ),
         ElevatedButton(
-          style: ElevatedButton.styleFrom(backgroundColor: statusColor),
-          child: const Text("SAVE", style: TextStyle(color: Colors.white)),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: statusColor,
+            foregroundColor: _isGiving ? Colors.white : colors.onPositive,
+          ),
+          child: const Text("SAVE"),
           onPressed: () {
             final parsedAmount = double.tryParse(_amountController.text.trim());
             if (parsedAmount == null || parsedAmount <= 0) {
@@ -137,8 +123,7 @@ class _AddTransactionDialogState extends State<AddTransactionDialog> {
               return;
             }
             final reason = _reasonController.text.trim();
-            final amount =
-                _isGiving ? -parsedAmount.abs() : parsedAmount.abs();
+            final amount = _isGiving ? -parsedAmount.abs() : parsedAmount.abs();
             widget.onSave(amount, reason.isEmpty ? "Payment" : reason);
             Navigator.pop(context);
           },
@@ -200,11 +185,13 @@ class _EditTransactionDialogState extends State<EditTransactionDialog> {
       title: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            "EDIT ENTRY",
-            style: TextStyle(
-              color: colors.textPrimary,
-              fontWeight: FontWeight.bold,
+          Expanded(
+            child: Text(
+              "EDIT ENTRY",
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ),
           if (tx.isEdited)
@@ -214,75 +201,69 @@ class _EditTransactionDialogState extends State<EditTransactionDialog> {
                 minimumSize: const Size(40, 24),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
-              icon: const Icon(Icons.history, size: 14, color: Colors.grey),
+              icon: const Icon(Icons.history, size: 16),
               label: Text(
                 "HISTORY (${tx.editHistory.length})",
-                style: const TextStyle(fontSize: 11, color: Colors.grey),
+                style: const TextStyle(fontSize: 12),
               ),
               onPressed: widget.onShowHistory,
             ),
         ],
       ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            controller: _amtController,
-            decoration: InputDecoration(
-              labelText: "AMOUNT",
-              errorText: _amountError,
-              errorStyle: TextStyle(
-                color: colors.accent,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            autofocus: true,
-            onChanged: (_) {
-              if (_amountError != null) {
-                setState(() => _amountError = null);
-              }
-            },
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _reasonController,
-            decoration: const InputDecoration(labelText: "REASON"),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+      content: SingleChildScrollView(
+        // Room for the floating label of the first field.
+        padding: const EdgeInsets.only(top: 8),
+        child: SizedBox(
+          width: 400,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              const Text(
-                "Lent",
-                style: TextStyle(color: Colors.grey, fontSize: 13),
+              TextField(
+                controller: _amtController,
+                decoration: InputDecoration(
+                  labelText: "AMOUNT",
+                  errorText: _amountError,
+                  errorStyle: TextStyle(
+                    color: colors.negative,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                autofocus: true,
+                onChanged: (_) {
+                  if (_amountError != null) {
+                    setState(() => _amountError = null);
+                  }
+                },
               ),
-              const SizedBox(width: 8),
-              Switch(
-                activeThumbColor: colors.accent,
-                inactiveThumbColor: colors.positive,
-                activeTrackColor: colors.accent.withValues(alpha: 0.4),
-                inactiveTrackColor: colors.positive.withValues(alpha: 0.4),
-                value: _isGiving,
+              const SizedBox(height: 12),
+              TextField(
+                controller: _reasonController,
+                decoration: const InputDecoration(labelText: "REASON"),
+              ),
+              const SizedBox(height: 16),
+              DirectionToggle(
+                isGiving: _isGiving,
+                isDark: widget.isDark,
                 onChanged: (val) => setState(() => _isGiving = val),
-              ),
-              const SizedBox(width: 8),
-              const Text(
-                "Borrowed",
-                style: TextStyle(color: Colors.grey, fontSize: 13),
               ),
             ],
           ),
-        ],
+        ),
       ),
       actions: [
         TextButton(
-          child: const Text("CANCEL", style: TextStyle(color: Colors.grey)),
+          child: const Text("CANCEL"),
           onPressed: () => Navigator.pop(context),
         ),
         ElevatedButton(
-          style: ElevatedButton.styleFrom(backgroundColor: activeColor),
-          child: const Text("SAVE", style: TextStyle(color: Colors.white)),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: activeColor,
+            foregroundColor: _isGiving ? Colors.white : colors.onPositive,
+          ),
+          child: const Text("SAVE"),
           onPressed: () {
             final parsed = double.tryParse(_amtController.text.trim());
             if (parsed == null || parsed <= 0) {
@@ -340,8 +321,9 @@ class CorrectionHistoryDialog extends StatelessWidget {
                   child: Text(
                     "#${i + 1}: ${edit.previousAmount >= 0 ? '+' : ''}${edit.previousAmount.toStringAsFixed(2)} MAD (\"${edit.previousReason}\")\n${edit.editedAt.toString().substring(0, 16)}",
                     style: TextStyle(
-                      fontSize: 11,
-                      fontFamily: colors.monoFontFamily,
+                      fontSize: 13,
+                      height: 1.4,
+                      color: colors.textSecondary,
                     ),
                   ),
                 );
@@ -351,10 +333,10 @@ class CorrectionHistoryDialog extends StatelessWidget {
                 "Current: ${transaction.amount >= 0 ? '+' : ''}${transaction.amount.toStringAsFixed(2)} MAD (\"${transaction.reason}\")",
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
-                  fontSize: 12,
-                  fontFamily: colors.monoFontFamily,
-                  color:
-                      transaction.amount >= 0 ? colors.positive : colors.accent,
+                  fontSize: 13,
+                  color: transaction.amount >= 0
+                      ? colors.positive
+                      : colors.negative,
                 ),
               ),
             ],
@@ -363,7 +345,7 @@ class CorrectionHistoryDialog extends StatelessWidget {
       ),
       actions: [
         TextButton(
-          child: const Text("CLOSE", style: TextStyle(color: Colors.grey)),
+          child: const Text("CLOSE"),
           onPressed: () => Navigator.pop(context),
         ),
       ],

@@ -5,6 +5,7 @@ import '../services/drive_sync_service.dart';
 import '../services/storage_service.dart';
 import '../services/update_service.dart';
 import '../theme/ledger_theme.dart';
+import '../widgets/ledger_ui.dart';
 import 'export_data_screen.dart';
 import 'updates_screen.dart';
 
@@ -32,6 +33,8 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
+  LedgerColors get _colors => LedgerTheme.fallbackFor(isDark: _isDark);
+
   late bool _isDark;
   bool _isConnectingDrive = false;
   late final Future<(PackageInfo, String)> _appInfoFuture;
@@ -100,7 +103,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(syncService.lastErrorMessage!),
-            backgroundColor: const Color(0xFFD71921),
+            backgroundColor: LedgerColors.nothingRed,
           ),
         );
       }
@@ -119,14 +122,14 @@ class _SettingsPageState extends State<SettingsPage> {
       context: context,
       barrierDismissible: false,
       builder: (dialogCtx) => AlertDialog(
-        backgroundColor: _isDark ? const Color(0xFF111111) : Colors.white,
+        backgroundColor: _colors.surfaceElevated,
         content: Row(
           children: [
-            const CircularProgressIndicator(color: Color(0xFFD71921)),
+            const CircularProgressIndicator(color: LedgerColors.nothingRed),
             const SizedBox(width: 20),
             Text(
               "Loading cloud snapshots...",
-              style: TextStyle(color: _isDark ? Colors.white : Colors.black),
+              style: TextStyle(color: _colors.textPrimary),
             ),
           ],
         ),
@@ -148,7 +151,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Could not load snapshots: $errorMsg'),
-          backgroundColor: const Color(0xFFD71921),
+          backgroundColor: LedgerColors.nothingRed,
         ),
       );
       return;
@@ -157,11 +160,11 @@ class _SettingsPageState extends State<SettingsPage> {
     await showDialog(
       context: context,
       builder: (dialogCtx) => AlertDialog(
-        backgroundColor: _isDark ? const Color(0xFF111111) : Colors.white,
+        backgroundColor: _colors.surfaceElevated,
         title: Text(
           "CLOUD SNAPSHOTS",
           style: TextStyle(
-            color: _isDark ? Colors.white : Colors.black,
+            color: _colors.textPrimary,
             fontWeight: FontWeight.bold,
             fontSize: 16,
           ),
@@ -169,7 +172,7 @@ class _SettingsPageState extends State<SettingsPage> {
         content: snapshots.isEmpty
             ? Text(
                 "No recovery snapshots saved in Google Drive yet.",
-                style: TextStyle(color: _isDark ? Colors.grey : Colors.black87),
+                style: TextStyle(color: _colors.textSecondary),
               )
             : SizedBox(
                 width: double.maxFinite,
@@ -183,19 +186,19 @@ class _SettingsPageState extends State<SettingsPage> {
                       contentPadding: EdgeInsets.zero,
                       leading: Icon(
                         Icons.restore,
-                        color: _isDark ? Colors.white70 : Colors.black87,
+                        color: _colors.textSecondary,
                       ),
                       title: Text(
                         snap.reason,
                         style: TextStyle(
-                          color: _isDark ? Colors.white : Colors.black,
+                          color: _colors.textPrimary,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                       subtitle: Text(
                         _formatDateTime(snap.createdAt),
                         style: TextStyle(
-                          color: _isDark ? Colors.grey : Colors.black54,
+                          color: _colors.textSecondary,
                           fontSize: 12,
                         ),
                       ),
@@ -204,42 +207,29 @@ class _SettingsPageState extends State<SettingsPage> {
                           final confirmed = await showDialog<bool>(
                             context: dialogCtx,
                             builder: (confirmCtx) => AlertDialog(
-                              backgroundColor: _isDark
-                                  ? const Color(0xFF111111)
-                                  : Colors.white,
+                              backgroundColor: _colors.surfaceElevated,
                               title: Text(
                                 "RESTORE SNAPSHOT?",
                                 style: TextStyle(
-                                  color: _isDark ? Colors.white : Colors.black,
+                                  color: _colors.textPrimary,
                                   fontWeight: FontWeight.bold,
                                   fontSize: 16,
                                 ),
                               ),
                               content: Text(
                                 "Replace current ledger with \"${snap.reason}\" from ${_formatDateTime(snap.createdAt)}?\n\nYour current data will be saved as a recovery snapshot first.",
-                                style: TextStyle(
-                                  color: _isDark ? Colors.white70 : Colors.black87,
-                                ),
+                                style: TextStyle(color: _colors.textSecondary),
                               ),
                               actions: [
                                 TextButton(
                                   onPressed: () =>
                                       Navigator.pop(confirmCtx, false),
-                                  child: const Text(
-                                    "CANCEL",
-                                    style: TextStyle(color: Colors.grey),
-                                  ),
+                                  child: const Text("CANCEL"),
                                 ),
                                 ElevatedButton(
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFFD71921),
-                                  ),
                                   onPressed: () =>
                                       Navigator.pop(confirmCtx, true),
-                                  child: const Text(
-                                    "RESTORE",
-                                    style: TextStyle(color: Colors.white),
-                                  ),
+                                  child: const Text("RESTORE"),
                                 ),
                               ],
                             ),
@@ -260,14 +250,14 @@ class _SettingsPageState extends State<SettingsPage> {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
                                 content: Text('Restore failed: $e'),
-                                backgroundColor: const Color(0xFFD71921),
+                                backgroundColor: LedgerColors.nothingRed,
                               ),
                             );
                           }
                         },
-                        child: const Text(
+                        child: Text(
                           "RESTORE",
-                          style: TextStyle(color: Color(0xFFD71921)),
+                          style: TextStyle(color: _colors.negative),
                         ),
                       ),
                     );
@@ -277,10 +267,28 @@ class _SettingsPageState extends State<SettingsPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogCtx),
-            child: const Text("CLOSE", style: TextStyle(color: Colors.grey)),
+            child: const Text("CLOSE"),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildSection(
+    String title,
+    List<Widget> children, {
+    bool showDivider = true,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
+          child: SectionLabel(title, isDark: _isDark),
+        ),
+        ...children,
+        if (showDivider) const Divider(),
+      ],
     );
   }
 
@@ -294,28 +302,28 @@ class _SettingsPageState extends State<SettingsPage> {
     final bool connected = syncService.isConnected;
 
     IconData statusIcon = Icons.cloud_outlined;
-    Color statusColor = _isDark ? Colors.white : Colors.black;
+    Color statusColor = _colors.textPrimary;
     String statusText = '';
 
     if (connected) {
       switch (status) {
         case DriveSyncStatus.syncing:
           statusIcon = Icons.cloud_sync_outlined;
-          statusColor = const Color(0xFFD71921);
+          statusColor = _colors.negative;
           statusText = 'Syncing with Google Drive...';
         case DriveSyncStatus.synced:
           statusIcon = Icons.cloud_done_outlined;
-          statusColor = Colors.green;
+          statusColor = _colors.positive;
           statusText = 'Synced • ${_formatDateTime(syncService.lastSyncedAt)}';
         case DriveSyncStatus.pendingOffline:
           statusIcon = Icons.cloud_upload_outlined;
-          statusColor = Colors.orange;
+          statusColor = _colors.warning;
           statusText = syncService.lastSyncedAt != null
               ? 'Offline / pending • Last: ${_formatDateTime(syncService.lastSyncedAt)}'
               : 'Offline / waiting to sync';
         case DriveSyncStatus.error:
           statusIcon = Icons.cloud_off;
-          statusColor = const Color(0xFFD71921);
+          statusColor = _colors.negative;
           statusText = syncService.lastErrorMessage ?? 'Sync error';
         case DriveSyncStatus.disconnected:
           break;
@@ -323,120 +331,97 @@ class _SettingsPageState extends State<SettingsPage> {
     }
 
     return [
-      const ListTile(
-        title: Text(
-          "CLOUD SYNC",
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            color: Colors.grey,
-            fontSize: 12,
-            letterSpacing: 2,
-          ),
-        ),
-      ),
-      if (!connected)
-        ListTile(
-          leading: Icon(
-            Icons.cloud_outlined,
-            color: _isDark ? Colors.white : Colors.black,
-          ),
-          title: const Text("Google Drive Sync"),
-          trailing: ElevatedButton(
-            key: const Key('settings_drive_connect_button'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFD71921),
-            ),
-            onPressed: _isConnectingDrive ? null : _handleConnectDrive,
-            child: _isConnectingDrive
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : const Text("CONNECT", style: TextStyle(color: Colors.white)),
-          ),
-        )
-      else ...[
-        ListTile(
-          leading: Icon(statusIcon, color: statusColor),
-          title: Text(
-            syncService.connectedEmail ?? 'Connected',
-            overflow: TextOverflow.ellipsis,
-          ),
-          subtitle: Text(
-            statusText,
-            style: TextStyle(
-              color: status == DriveSyncStatus.error
-                  ? const Color(0xFFD71921)
-                  : (_isDark ? Colors.grey : Colors.black54),
-            ),
-          ),
-          trailing: TextButton(
-            key: const Key('settings_drive_signout_button'),
-            onPressed: () => _handleSignOut(syncService),
-            child: const Text(
-              "SIGN OUT",
-              style: TextStyle(color: Color(0xFFD71921)),
-            ),
-          ),
-        ),
-        SwitchListTile(
-          title: const Text("Auto-Sync"),
-          secondary: Icon(
-            Icons.autorenew,
-            color: _isDark ? Colors.white : Colors.black,
-          ),
-          activeThumbColor: const Color(0xFFD71921),
-          value: syncService.autoSyncEnabled,
-          onChanged: (bool value) {
-            syncService.setAutoSyncEnabled(value);
-          },
-        ),
-        if (!syncService.autoSyncEnabled)
+      _buildSection('CLOUD SYNC', [
+        if (!connected)
           ListTile(
-            leading: Icon(
-              Icons.sync,
-              color: status == DriveSyncStatus.syncing
-                  ? Colors.grey
-                  : (_isDark ? Colors.white : Colors.black),
+            leading: Icon(Icons.cloud_outlined, color: _colors.textPrimary),
+            title: const Text("Google Drive Sync"),
+            trailing: ElevatedButton(
+              key: const Key('settings_drive_connect_button'),
+              onPressed: _isConnectingDrive ? null : _handleConnectDrive,
+              child: _isConnectingDrive
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Text("CONNECT"),
             ),
-            title: const Text("Sync Now"),
-            enabled: status != DriveSyncStatus.syncing,
-            onTap: () async {
-              await syncService.syncNow();
-              if (!mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    syncService.status == DriveSyncStatus.synced
-                        ? 'Synced with Google Drive!'
-                        : (syncService.lastErrorMessage ?? 'Sync incomplete'),
-                  ),
-                  backgroundColor: syncService.status == DriveSyncStatus.error
-                      ? const Color(0xFFD71921)
-                      : null,
-                ),
-              );
+          )
+        else ...[
+          ListTile(
+            leading: Icon(statusIcon, color: statusColor),
+            title: Text(
+              syncService.connectedEmail ?? 'Connected',
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text(
+              statusText,
+              style: TextStyle(
+                color: status == DriveSyncStatus.error
+                    ? _colors.negative
+                    : _colors.textSecondary,
+              ),
+            ),
+            trailing: TextButton(
+              key: const Key('settings_drive_signout_button'),
+              onPressed: () => _handleSignOut(syncService),
+              child: Text(
+                "SIGN OUT",
+                style: TextStyle(color: _colors.negative),
+              ),
+            ),
+          ),
+          SwitchListTile(
+            title: const Text("Auto-Sync"),
+            secondary: Icon(Icons.autorenew, color: _colors.textPrimary),
+            value: syncService.autoSyncEnabled,
+            onChanged: (bool value) {
+              syncService.setAutoSyncEnabled(value);
             },
           ),
-        if (AppConfig.canRestoreCloudSnapshots(
-          syncService.connectedEmail,
-          overrideAllowedEmail: widget.snapshotRestoreEmail,
-        ))
-          ListTile(
-            key: const Key('settings_drive_snapshots_tile'),
-            leading: Icon(
-              Icons.history,
-              color: _isDark ? Colors.white : Colors.black,
+          if (!syncService.autoSyncEnabled)
+            ListTile(
+              leading: Icon(
+                Icons.sync,
+                color: status == DriveSyncStatus.syncing
+                    ? _colors.textSecondary
+                    : (_colors.textPrimary),
+              ),
+              title: const Text("Sync Now"),
+              enabled: status != DriveSyncStatus.syncing,
+              onTap: () async {
+                await syncService.syncNow();
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      syncService.status == DriveSyncStatus.synced
+                          ? 'Synced with Google Drive!'
+                          : (syncService.lastErrorMessage ?? 'Sync incomplete'),
+                    ),
+                    backgroundColor: syncService.status == DriveSyncStatus.error
+                        ? LedgerColors.nothingRed
+                        : null,
+                  ),
+                );
+              },
             ),
-            title: const Text("Restore Cloud Snapshot"),
-            onTap: _handleOpenSnapshots,
-          ),
-      ],
-      const Divider(),
+          if (AppConfig.canRestoreCloudSnapshots(
+            syncService.connectedEmail,
+            overrideAllowedEmail: widget.snapshotRestoreEmail,
+          ))
+            ListTile(
+              key: const Key('settings_drive_snapshots_tile'),
+              leading: Icon(Icons.history, color: _colors.textPrimary),
+              title: const Text("Restore Cloud Snapshot"),
+              onTap: _handleOpenSnapshots,
+            ),
+        ],
+      ]),
     ];
   }
 
@@ -449,11 +434,11 @@ class _SettingsPageState extends State<SettingsPage> {
     final action = await showDialog<String>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
-        backgroundColor: _isDark ? const Color(0xFF111111) : Colors.white,
+        backgroundColor: _colors.surfaceElevated,
         title: Text(
           "UNSYNCED CHANGES",
           style: TextStyle(
-            color: _isDark ? Colors.white : Colors.black,
+            color: _colors.textPrimary,
             fontWeight: FontWeight.bold,
             fontSize: 16,
           ),
@@ -461,31 +446,23 @@ class _SettingsPageState extends State<SettingsPage> {
         content: Text(
           "You have changes on this device that haven't been synced to Google Drive yet. "
           "Signing out now leaves them on this phone without backing them up online.",
-          style: TextStyle(
-            color: _isDark ? Colors.white70 : Colors.black87,
-          ),
+          style: TextStyle(color: _colors.textSecondary),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogCtx, 'cancel'),
-            child: const Text("CANCEL", style: TextStyle(color: Colors.grey)),
+            child: const Text("CANCEL"),
           ),
           TextButton(
             onPressed: () => Navigator.pop(dialogCtx, 'signout'),
             child: Text(
               "SIGN OUT ANYWAY",
-              style: TextStyle(color: _isDark ? Colors.white : Colors.black),
+              style: TextStyle(color: _colors.textPrimary),
             ),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFD71921),
-            ),
             onPressed: () => Navigator.pop(dialogCtx, 'sync_signout'),
-            child: const Text(
-              "SYNC & SIGN OUT",
-              style: TextStyle(color: Colors.white),
-            ),
+            child: const Text("SYNC & SIGN OUT"),
           ),
         ],
       ),
@@ -502,7 +479,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Could not sync changes — still signed in.'),
-            backgroundColor: Color(0xFFD71921),
+            backgroundColor: LedgerColors.nothingRed,
           ),
         );
       }
@@ -514,122 +491,93 @@ class _SettingsPageState extends State<SettingsPage> {
     return Scaffold(
       appBar: AppBar(title: const Text("SETTINGS")),
       body: ListView(
+        padding: const EdgeInsets.only(bottom: 24),
         children: [
-          // --- THEME SECTION ---
-          const ListTile(
-            title: Text(
-              "APPEARANCE",
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                color: Colors.grey,
-                fontSize: 12,
-                letterSpacing: 2,
-              ),
+          _buildSection('APPEARANCE', [
+            SwitchListTile(
+              title: const Text("Dark Mode"),
+              secondary: Icon(Icons.dark_mode, color: _colors.textPrimary),
+              value: _isDark,
+              onChanged: (bool value) {
+                setState(() {
+                  _isDark = value;
+                });
+                widget.onThemeChanged(value);
+              },
             ),
-          ),
-          SwitchListTile(
-            title: const Text("Dark Mode"),
-            secondary: Icon(Icons.dark_mode, color: _isDark ? Colors.white : Colors.black),
-            activeThumbColor: const Color(0xFFD71921),
-            value: _isDark,
-            onChanged: (bool value) {
-              setState(() {
-                _isDark = value;
-              });
-              widget.onThemeChanged(value);
-            },
-          ),
-
-          const Divider(),
+          ]),
 
           ..._buildCloudSyncSection(),
 
-          const ListTile(
-            title: Text(
-              "CREDITS",
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                color: Colors.grey,
-                fontSize: 12,
-                letterSpacing: 2,
+          _buildSection('CREDITS', [
+            ListTile(
+              leading: const Icon(
+                Icons.info_outline,
+                color: LedgerColors.nothingRed,
+              ),
+              title: const Text("Made by"),
+              subtitle: Text(
+                "koumori@bat",
+                style: TextStyle(color: _colors.textSecondary),
               ),
             ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.info_outline, color: Color(0xFFD71921)),
-            title: const Text("Made by"),
-            subtitle: Text("koumori@bat", style: TextStyle(color: _isDark ? Colors.grey : Colors.black87)),
-          ),
+          ]),
 
-          const Divider(),
-
-          const ListTile(
-            title: Text(
-              "APP",
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                color: Colors.grey,
-                fontSize: 12,
-                letterSpacing: 2,
+          _buildSection('APP', [
+            FutureBuilder<(PackageInfo, String)>(
+              future: _appInfoFuture,
+              builder: (context, snapshot) {
+                final version = snapshot.data?.$1.version ?? '-';
+                final build = snapshot.data?.$1.buildNumber ?? '-';
+                final abi = snapshot.data?.$2 ?? '';
+                final abiSuffix = abi.isNotEmpty ? ' • $abi' : '';
+                return ListTile(
+                  leading: Icon(Icons.verified, color: _colors.textPrimary),
+                  title: const Text("Version"),
+                  subtitle: Text(
+                    '$version ($build)$abiSuffix',
+                    style: TextStyle(color: _colors.textSecondary),
+                  ),
+                );
+              },
+            ),
+            ListTile(
+              key: const Key('settings_updates_tile'),
+              leading: Icon(
+                Icons.system_update_alt,
+                color: _colors.textPrimary,
               ),
+              title: const Text("Updates"),
+              trailing: Icon(Icons.chevron_right, color: _colors.textSecondary),
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => UpdatesPage(isDark: _isDark),
+                  ),
+                );
+              },
             ),
-          ),
-          FutureBuilder<(PackageInfo, String)>(
-            future: _appInfoFuture,
-            builder: (context, snapshot) {
-              final version = snapshot.data?.$1.version ?? '-';
-              final build = snapshot.data?.$1.buildNumber ?? '-';
-              final abi = snapshot.data?.$2 ?? '';
-              final abiSuffix = abi.isNotEmpty ? ' • $abi' : '';
-              return ListTile(
-                leading: Icon(Icons.verified, color: _isDark ? Colors.white : Colors.black),
-                title: const Text("Version"),
-                subtitle: Text(
-                  '$version ($build)$abiSuffix',
-                  style: TextStyle(color: _isDark ? Colors.grey : Colors.black87),
-                ),
-              );
-            },
-          ),
-          ListTile(
-            key: const Key('settings_updates_tile'),
-            leading: Icon(
-              Icons.system_update_alt,
-              color: LedgerTheme.fallbackFor(isDark: _isDark).textPrimary,
+            ListTile(
+              key: const Key('settings_view_data_tile'),
+              leading: Icon(Icons.data_object, color: _colors.textPrimary),
+              title: const Text("View Data"),
+              trailing: Icon(Icons.chevron_right, color: _colors.textSecondary),
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => ExportDataPage(
+                      storage: widget.storage,
+                      isDark: _isDark,
+                    ),
+                  ),
+                );
+              },
             ),
-            title: const Text("Updates"),
-            trailing: Icon(
-              Icons.chevron_right,
-              color: LedgerTheme.fallbackFor(isDark: _isDark).textSecondary,
-            ),
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => UpdatesPage(isDark: _isDark),
-                ),
-              );
-            },
-          ),
-          ListTile(
-            key: const Key('settings_view_data_tile'),
-            leading: Icon(
-              Icons.data_object,
-              color: LedgerTheme.fallbackFor(isDark: _isDark).textPrimary,
-            ),
-            title: const Text("View Data"),
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => ExportDataPage(storage: widget.storage, isDark: _isDark),
-                ),
-              );
-            },
-          ),
+          ], showDivider: false),
         ],
       ),
     );
   }
 }
-
