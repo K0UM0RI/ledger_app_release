@@ -39,3 +39,13 @@ Debug builds work without any signing keys or secrets.
 4. Run `flutter analyze` and `flutter test` locally.
 5. Open a pull request against `main` using the PR template. GitHub Actions CI will automatically run analyze, tests, and a debug Android build.
 6. For UI changes, attach screenshots for both Dark Mode and Light Mode.
+
+## Release Cadence & Versioning
+
+Ledger uses **Release Drafter** (`.github/workflows/release-drafter.yml`) to keep a living draft GitHub Release updated automatically as PRs merge into `main`.
+
+- **Minor (`1.X.0`) — Features & UI updates**: Batch on `main` and release every **2–4 weeks** (or per milestone).
+- **Patch (`1.X.Y`) — Fixes & runtime dependency updates**: At most **1× per week**, or **immediately** for hotfixes (crashes, balance/accounting bugs, sync issues, updater failures).
+- **No release needed**: Commits touching only CI, docs, templates, tests, or build/tooling ride along in the next app release.
+- **Why batch?**: The in-app OTA updater generates binary delta patches (`.ldgpatch`) against the immediately preceding release. Fewer, well-batched releases keep patch hits high and reduce Android install prompts.
+- **Pre-release check**: Run **Actions → Release → Run workflow** with `dry_run: true` first to smoke-test major UI changes on a physical Android device before publishing.

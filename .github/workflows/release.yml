@@ -25,6 +25,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 concurrency:
   group: release
@@ -170,6 +171,7 @@ jobs:
       - name: Commit, tag & push release metadata
         if: ${{ inputs.dry_run == false }}
         env:
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
           BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
           RELEASE_NOTES: ${{ inputs.release_notes }}
@@ -185,8 +187,19 @@ jobs:
             git commit -m "Release v${VERSION} (Build ${BUILD_NUMBER}) - ${RELEASE_NOTES}"
           fi
           git tag -fa "v${VERSION}" -m "Ledger v${VERSION} (Build ${BUILD_NUMBER})"
-          git push origin HEAD:main
           git push origin "refs/tags/v${VERSION}" --force
+          if ! git push origin HEAD:main; then
+            echo "::notice::Direct push to main blocked by branch ruleset; opening release metadata PR instead."
+            branch="release/v${VERSION}"
+            git push origin "HEAD:refs/heads/${branch}" --force
+            if ! gh pr view "$branch" >/dev/null 2>&1; then
+              gh pr create \
+                --base main \
+                --head "$branch" \
+                --title "Release v${VERSION} (Build ${BUILD_NUMBER})" \
+                --body "Automated release metadata update for v${VERSION} (\`pubspec.yaml\`, \`version.json\`, \`README.md\`, \`LICENSE\`, \`docs/\`)."
+            fi
+          fi
 
       - name: Publish GitHub Release
         if: ${{ inputs.dry_run == false }}
