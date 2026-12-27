@@ -1,8 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ledger_app/config/app_config.dart';
 import 'package:ledger_app/main.dart';
 import 'package:ledger_app/models/friend.dart';
 import 'package:ledger_app/models/transaction.dart';
@@ -14,6 +15,8 @@ import 'package:ledger_app/services/pdf_service.dart';
 import 'package:ledger_app/services/storage_service.dart';
 import 'package:ledger_app/services/update_service.dart';
 import 'package:ledger_app/widgets/add_friend_dialog.dart';
+import 'package:ledger_app/widgets/quick_calculator_tab.dart';
+import 'package:ledger_app/widgets/transaction_dialogs.dart';
 
 void main() {
   group('Friend and Transaction Unit Tests', () {
@@ -727,6 +730,282 @@ void main() {
       await tester.tap(find.text('UNDO'));
       await tester.pumpAndSettle();
       expect(find.widgetWithText(ListTile, 'Tarik'), findsOneWidget);
+    });
+
+    test('Friend.generateId produces unique fr_ IDs without spaces', () {
+      final ids = List.generate(20, (_) => Friend.generateId());
+      expect(ids.toSet().length, 20);
+      for (final id in ids) {
+        expect(id.startsWith('fr_'), isTrue);
+        expect(id.contains(' '), isFalse);
+      }
+    });
+
+    test('Transaction.fromJson and TransactionEdit.fromJson recover from malformed dates', () {
+      final tx = Transaction.fromJson({
+        'amount': 42.0,
+        'date': 'not-a-valid-date',
+        'reason': 'Coffee',
+        'editHistory': [
+          {
+            'previousAmount': 40.0,
+            'previousReason': 'Tea',
+            'editedAt': 'also-invalid',
+          },
+        ],
+      });
+      expect(tx.amount, 42.0);
+      expect(tx.reason, 'Coffee');
+      expect(tx.editHistory.length, 1);
+      expect(tx.editHistory.first.previousAmount, 40.0);
+    });
+
+    test('PdfService generates PDF cleanly for out-of-order and settled transactions', () async {
+      final friend = Friend(id: 'pdf_order', name: 'Mona');
+      friend.addTransaction(Transaction(
+        amount: -100.0,
+        date: DateTime(2026, 10, 5),
+        reason: 'Later payment',
+      ));
+      friend.addTransaction(Transaction(
+        amount: 100.0,
+        date: DateTime(2026, 10, 1),
+        reason: 'Earlier loan',
+      ));
+      final bytes = await PdfService.generateStatementPdf(friend);
+      expect(bytes, isNotEmpty);
+      expect(bytes.length, greaterThan(1000));
+    });
+
+    test('Concurrent FriendStorage.writeToFile calls serialize cleanly', () async {
+      final tempDir = await Directory.systemTemp.createTemp('ledger_concurrent_');
+      addTearDown(() {
+        try {
+          if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+        } catch (_) {}
+      });
+      final storage = FriendStorage(directoryProvider: () async => tempDir);
+      await Future.wait(
+        List.generate(
+          8,
+          (i) => storage.writeToFile([
+            Friend(id: 'f_$i', name: 'Friend $i', initialTransaction: i + 1.0),
+          ]),
+        ),
+      );
+      final loaded = await storage.readFile();
+      expect(loaded.length, 1);
+    });
+
+    test('AppConfig.canRestoreCloudSnapshots checks allow-list case-insensitively', () {
+      expect(AppConfig.canRestoreCloudSnapshots('user@example.com'), isFalse);
+      expect(
+        AppConfig.canRestoreCloudSnapshots(
+          'Admin@Example.COM ',
+          overrideAllowedEmail: 'admin@example.com',
+        ),
+        isTrue,
+      );
+      expect(
+        AppConfig.canRestoreCloudSnapshots(
+          'other@example.com',
+          overrideAllowedEmail: 'admin@example.com',
+        ),
+        isFalse,
+      );
+    });
+
+    testWidgets('EditTransactionDialog shows inline error and skips no-op edits', (WidgetTester tester) async {
+      final tx = Transaction(
+        amount: 50.0,
+        date: DateTime(2026, 10, 1),
+        reason: 'Taxi',
+      );
+      double? savedAmt;
+      String? savedReason;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: EditTransactionDialog(
+              transaction: tx,
+              isDark: true,
+              onShowHistory: () {},
+              onSave: (amt, reason) {
+                savedAmt = amt;
+                savedReason = reason;
+              },
+            ),
+          ),
+        ),
+      );
+
+      // Invalid amount shows inline error instead of failing silently
+      await tester.enterText(find.widgetWithText(TextField, 'AMOUNT'), '-5');
+      await tester.tap(find.text('SAVE'));
+      await tester.pump();
+      expect(find.text('Please enter a valid amount greater than 0.'), findsOneWidget);
+      expect(savedAmt, isNull);
+
+      // Valid unchanged values still call onSave cleanly (guarded in FriendDetailsPage)
+      await tester.enterText(find.widgetWithText(TextField, 'AMOUNT'), '50.00');
+      await tester.tap(find.text('SAVE'));
+      await tester.pump();
+      expect(savedAmt, 50.0);
+      expect(savedReason, 'Taxi');
+    });
+
+    testWidgets('FriendDetailsPage skips editHistory entry on unchanged save', (WidgetTester tester) async {
+      final friend = Friend(
+        id: 'noop_1',
+        name: 'Salma',
+        initialTransaction: 75.0,
+        initialReason: 'Books',
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: FriendDetailsPage(
+            friend: friend,
+            onSave: () {},
+            isDark: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Books'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('SAVE'));
+      await tester.pumpAndSettle();
+      expect(friend.transactions.first.isEdited, isFalse);
+      expect(friend.transactions.first.editHistory, isEmpty);
+    });
+
+    testWidgets('QuickCalculatorTab caps long input and guards divide by zero', (WidgetTester tester) async {
+      final controller = QuickCalculatorController();
+      String? validated;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: QuickCalculatorTab(
+              isDark: true,
+              controller: controller,
+              onValidate: (amt, _) => validated = amt,
+            ),
+          ),
+        ),
+      );
+
+      // Tap '9' 16 times -> capped at 12 digits
+      for (int i = 0; i < 16; i++) {
+        await tester.tap(find.widgetWithText(ElevatedButton, '9'));
+      }
+      await tester.pump();
+      expect(controller.currentInput.length, 12);
+
+      // Reset, compute 8 ÷ 0, validate -> shows SnackBar, does not validate
+      await tester.tap(find.widgetWithText(ElevatedButton, 'C'));
+      await tester.tap(find.widgetWithText(ElevatedButton, '8'));
+      await tester.tap(find.widgetWithText(ElevatedButton, '÷'));
+      await tester.tap(find.widgetWithText(ElevatedButton, '0'));
+      await tester.tap(find.byIcon(Icons.check));
+      await tester.pump();
+      expect(find.text('Cannot divide by zero.'), findsOneWidget);
+      expect(validated, isNull);
+    });
+
+    testWidgets('LedgerHome Date sort uses true latest transaction date', (WidgetTester tester) async {
+      final olderLastButNewerTx = Friend(id: 'd1', name: 'FirstLatest');
+      olderLastButNewerTx.transactions.addAll([
+        Transaction(amount: 10, date: DateTime(2026, 12, 20), reason: 'Newer'),
+        Transaction(amount: 20, date: DateTime(2026, 10, 1), reason: 'Older'),
+      ]);
+      olderLastButNewerTx.recalculateBalance();
+
+      final midFriend = Friend(id: 'd2', name: 'SecondLatest');
+      midFriend.transactions.add(
+        Transaction(amount: 15, date: DateTime(2026, 11, 15), reason: 'Mid'),
+      );
+      midFriend.recalculateBalance();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: LedgerHome(
+            isDark: true,
+            onThemeChanged: (_) {},
+            initialFriends: [midFriend, olderLastButNewerTx],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Sort'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sort by Date'));
+      await tester.pumpAndSettle();
+
+      final firstY = tester.getTopLeft(find.widgetWithText(ListTile, 'FirstLatest')).dy;
+      final secondY = tester.getTopLeft(find.widgetWithText(ListTile, 'SecondLatest')).dy;
+      expect(firstY, lessThan(secondY));
+    });
+
+    testWidgets('SettingsPage caches getDeviceAbi and never calls getDeviceUpdateInfo', (WidgetTester tester) async {
+      const packageInfoChannel = MethodChannel('dev.fluttercommunity.plus/package_info');
+      const updaterChannel = MethodChannel('com.koumori.ledger/updater');
+      int abiCalls = 0;
+      int fullInfoCalls = 0;
+
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(packageInfoChannel, (call) async {
+        if (call.method == 'getAll') {
+          return <String, dynamic>{
+            'appName': 'Ledger',
+            'packageName': 'com.koumori.ledger',
+            'version': '1.5.1',
+            'buildNumber': '1015',
+            'buildSignature': '',
+            'installerStore': null,
+          };
+        }
+        return null;
+      });
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(updaterChannel, (call) async {
+        if (call.method == 'getDeviceAbi') {
+          abiCalls++;
+          return 'arm64-v8a';
+        }
+        if (call.method == 'getDeviceUpdateInfo') {
+          fullInfoCalls++;
+          return <String, dynamic>{'primaryAbi': 'arm64-v8a'};
+        }
+        return null;
+      });
+
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(packageInfoChannel, null);
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(updaterChannel, null);
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SettingsPage(
+            storage: FriendStorage(),
+            isDark: false,
+            onThemeChanged: (_) {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Toggle Dark Mode to force rebuild
+      await tester.tap(find.widgetWithText(SwitchListTile, 'Dark Mode'));
+      await tester.pumpAndSettle();
+
+      expect(abiCalls, 1);
+      expect(fullInfoCalls, 0);
+      expect(find.text('1.5.1 (1015) • arm64-v8a'), findsOneWidget);
     });
   });
 }
