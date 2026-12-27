@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import '../theme/ledger_theme.dart';
+import 'ledger_ui.dart';
 
 class AddFriendDialog extends StatefulWidget {
   final bool isDark;
   final List<String> existingNames;
-  final Function(String name, String amount, String reason, bool isGiving) onAdd;
+  final Function(String name, String amount, String reason, bool isGiving)
+  onAdd;
 
   const AddFriendDialog({
     super.key,
@@ -34,110 +37,97 @@ class _AddFriendDialogState extends State<AddFriendDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final statusColor = _isGiving ? const Color(0xFFD71921) : Colors.green;
+    final colors = LedgerTheme.fallbackFor(isDark: widget.isDark);
+    final statusColor = _isGiving ? colors.accent : colors.positive;
 
     return AlertDialog(
-      backgroundColor: widget.isDark ? const Color(0xFF111111) : Colors.white,
+      backgroundColor: colors.surfaceElevated,
       title: Text(
         "NEW ENTRY",
         style: TextStyle(
-          color: widget.isDark ? Colors.white : Colors.black,
+          color: colors.textPrimary,
           fontWeight: FontWeight.bold,
         ),
       ),
       content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextField(
-              controller: _nameController,
-              decoration: InputDecoration(
-                labelText: "NAME",
-                errorText: _nameError,
-                errorStyle: const TextStyle(
-                  color: Color(0xFFD71921),
-                  fontWeight: FontWeight.w600,
+        // Room for the floating label of the first field.
+        padding: const EdgeInsets.only(top: 8),
+        child: SizedBox(
+          width: 400,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: _nameController,
+                decoration: InputDecoration(
+                  labelText: "NAME",
+                  errorText: _nameError,
+                  errorStyle: TextStyle(
+                    color: colors.negative,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
+                autofocus: true,
+                onChanged: (_) {
+                  if (_nameError != null) {
+                    setState(() => _nameError = null);
+                  }
+                },
               ),
-              autofocus: true,
-              onChanged: (_) {
-                if (_nameError != null) {
-                  setState(() => _nameError = null);
-                }
-              },
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _amountController,
-              decoration: InputDecoration(
-                labelText: "AMOUNT (MAD)",
-                errorText: _amountError,
-                errorStyle: const TextStyle(
-                  color: Color(0xFFD71921),
-                  fontWeight: FontWeight.w600,
+              const SizedBox(height: 12),
+              TextField(
+                controller: _amountController,
+                decoration: InputDecoration(
+                  labelText: "AMOUNT (MAD)",
+                  errorText: _amountError,
+                  errorStyle: TextStyle(
+                    color: colors.negative,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              onChanged: (_) {
-                if (_amountError != null) {
-                  setState(() => _amountError = null);
-                }
-              },
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _reasonController,
-              decoration: const InputDecoration(labelText: "REASON (OPTIONAL)"),
-              onChanged: (_) {
-                if (_amountError != null) {
-                  setState(() => _amountError = null);
-                }
-              },
-            ),
-            const SizedBox(height: 16),
-            Text(
-              _isGiving
-                  ? "I owe them (Borrowed money)"
-                  : "They owe me (Lent money)",
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 13,
-                color: statusColor,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                const Text("Lent (+)", style: TextStyle(color: Colors.grey, fontSize: 13)),
-                Switch(
-                  activeThumbColor: const Color(0xFFD71921),
-                  inactiveThumbColor: Colors.green,
-                  activeTrackColor: const Color(0xFFD71921).withValues(alpha: 0.4),
-                  inactiveTrackColor: Colors.green.withValues(alpha: 0.4),
-                  value: _isGiving,
-                  onChanged: (val) {
-                    setState(() {
-                      _isGiving = val;
-                    });
-                  },
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
                 ),
-                const Text("Borrowed (-)", style: TextStyle(color: Colors.grey, fontSize: 13)),
-              ],
-            ),
-          ],
+                onChanged: (_) {
+                  if (_amountError != null) {
+                    setState(() => _amountError = null);
+                  }
+                },
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _reasonController,
+                decoration: const InputDecoration(
+                  labelText: "REASON (OPTIONAL)",
+                ),
+                onChanged: (_) {
+                  if (_amountError != null) {
+                    setState(() => _amountError = null);
+                  }
+                },
+              ),
+              const SizedBox(height: 16),
+              DirectionToggle(
+                isGiving: _isGiving,
+                isDark: widget.isDark,
+                onChanged: (val) => setState(() => _isGiving = val),
+              ),
+            ],
+          ),
         ),
       ),
       actions: [
         TextButton(
-          child: const Text("CANCEL", style: TextStyle(color: Colors.grey)),
+          child: const Text("CANCEL"),
           onPressed: () => Navigator.of(context).pop(),
         ),
         ElevatedButton(
           style: ElevatedButton.styleFrom(
             backgroundColor: statusColor,
+            foregroundColor: _isGiving ? Colors.white : colors.onPositive,
           ),
-          child: const Text("SAVE", style: TextStyle(color: Colors.white)),
+          child: const Text("SAVE"),
           onPressed: () {
             final name = _nameController.text.trim();
             final amtStr = _amountController.text.trim();
@@ -159,22 +149,17 @@ class _AddFriendDialogState extends State<AddFriendDialog> {
               final amt = double.tryParse(amtStr);
               if (amt == null || amt <= 0) {
                 setState(
-                  () => _amountError = "Please enter a valid amount greater than 0.",
+                  () => _amountError =
+                      "Please enter a valid amount greater than 0.",
                 );
                 return;
               }
             }
 
-            widget.onAdd(
-              name,
-              amtStr,
-              reason,
-              _isGiving,
-            );
+            widget.onAdd(name, amtStr, reason, _isGiving);
           },
         ),
       ],
     );
   }
 }
-
