@@ -5,6 +5,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import '../services/storage_service.dart';
 import '../services/update_service.dart';
 import '../theme/ledger_theme.dart';
+import '../widgets/ledger_ui.dart';
 import '../widgets/update_info_card.dart';
 import '../widgets/wavy_progress_indicator.dart';
 
@@ -231,71 +232,72 @@ class _UpdatesPageState extends State<UpdatesPage> with WidgetsBindingObserver {
     _progressSub = _updateService
         .startSmartUpdate(info, cancelToken: cancelToken, autoInstall: true)
         .listen(
-      (event) {
-        if (!mounted) return;
-        setState(() {
-          if (event.readyApkPath != null && event.readyApkPath!.isNotEmpty) {
-            _readyApkPath = event.readyApkPath;
-          }
-
-          switch (event.stage) {
-            case UpdateStage.downloadingPatch:
-              _phase = _UpdatesPhase.downloadingPatch;
-              _progressValue = event.progress >= 0 ? event.progress : null;
-              _telemetryText = _formatTransferTelemetry(event);
-            case UpdateStage.applyingPatch:
-              _phase = _UpdatesPhase.applyingPatch;
-              _progressValue = null;
-              _telemetryText = 'Applying binary delta to installed APK...';
-            case UpdateStage.verifying:
-              _phase = _UpdatesPhase.verifying;
-              _progressValue = null;
-              _telemetryText = 'Verifying SHA-256 checksum...';
-            case UpdateStage.downloadingFull:
-              if (info.hasDeltaPatch) {
-                _fellBackToFull = true;
+          (event) {
+            if (!mounted) return;
+            setState(() {
+              if (event.readyApkPath != null &&
+                  event.readyApkPath!.isNotEmpty) {
+                _readyApkPath = event.readyApkPath;
               }
-              _phase = _UpdatesPhase.downloadingFull;
-              _progressValue = event.progress >= 0 ? event.progress : null;
-              _telemetryText = _formatTransferTelemetry(event);
-            case UpdateStage.readyToInstall:
-              HapticFeedback.mediumImpact();
-              _phase = _UpdatesPhase.readyToInstall;
-              _progressValue = 1.0;
-              _telemetryText = 'Verified and ready to install.';
-            case UpdateStage.installing:
-              _phase = _UpdatesPhase.installing;
-              _progressValue = null;
-              _telemetryText = 'Opening Android installer prompt...';
-            case UpdateStage.permissionRequired:
-              _waitingForPermissionResume = true;
-              _phase = _UpdatesPhase.permissionRequired;
-              _progressValue = 1.0;
-              _errorMessage = event.message;
-              _telemetryText = '';
-            case UpdateStage.cancelled:
-              _phase = _UpdatesPhase.available;
-              _progressValue = null;
-              _errorMessage = null;
-              _telemetryText = 'Download cancelled.';
-            case UpdateStage.error:
+
+              switch (event.stage) {
+                case UpdateStage.downloadingPatch:
+                  _phase = _UpdatesPhase.downloadingPatch;
+                  _progressValue = event.progress >= 0 ? event.progress : null;
+                  _telemetryText = _formatTransferTelemetry(event);
+                case UpdateStage.applyingPatch:
+                  _phase = _UpdatesPhase.applyingPatch;
+                  _progressValue = null;
+                  _telemetryText = 'Applying binary delta to installed APK...';
+                case UpdateStage.verifying:
+                  _phase = _UpdatesPhase.verifying;
+                  _progressValue = null;
+                  _telemetryText = 'Verifying SHA-256 checksum...';
+                case UpdateStage.downloadingFull:
+                  if (info.hasDeltaPatch) {
+                    _fellBackToFull = true;
+                  }
+                  _phase = _UpdatesPhase.downloadingFull;
+                  _progressValue = event.progress >= 0 ? event.progress : null;
+                  _telemetryText = _formatTransferTelemetry(event);
+                case UpdateStage.readyToInstall:
+                  HapticFeedback.mediumImpact();
+                  _phase = _UpdatesPhase.readyToInstall;
+                  _progressValue = 1.0;
+                  _telemetryText = 'Verified and ready to install.';
+                case UpdateStage.installing:
+                  _phase = _UpdatesPhase.installing;
+                  _progressValue = null;
+                  _telemetryText = 'Opening Android installer prompt...';
+                case UpdateStage.permissionRequired:
+                  _waitingForPermissionResume = true;
+                  _phase = _UpdatesPhase.permissionRequired;
+                  _progressValue = 1.0;
+                  _errorMessage = event.message;
+                  _telemetryText = '';
+                case UpdateStage.cancelled:
+                  _phase = _UpdatesPhase.available;
+                  _progressValue = null;
+                  _errorMessage = null;
+                  _telemetryText = 'Download cancelled.';
+                case UpdateStage.error:
+                  _phase = _UpdatesPhase.error;
+                  _progressValue = null;
+                  _errorMessage = event.message;
+                  _telemetryText = '';
+              }
+            });
+          },
+          onError: (Object err) {
+            if (!mounted) return;
+            setState(() {
               _phase = _UpdatesPhase.error;
               _progressValue = null;
-              _errorMessage = event.message;
+              _errorMessage = err.toString();
               _telemetryText = '';
-          }
-        });
-      },
-      onError: (Object err) {
-        if (!mounted) return;
-        setState(() {
-          _phase = _UpdatesPhase.error;
-          _progressValue = null;
-          _errorMessage = err.toString();
-          _telemetryText = '';
-        });
-      },
-    );
+            });
+          },
+        );
   }
 
   Future<void> _installReadyApk() async {
@@ -381,7 +383,9 @@ class _UpdatesPageState extends State<UpdatesPage> with WidgetsBindingObserver {
     final hh = local.hour.toString().padLeft(2, '0');
     final mm = local.minute.toString().padLeft(2, '0');
     final sameDay =
-        local.year == now.year && local.month == now.month && local.day == now.day;
+        local.year == now.year &&
+        local.month == now.month &&
+        local.day == now.day;
     if (sameDay) return '$hh:$mm';
     final mo = local.month.toString().padLeft(2, '0');
     final d = local.day.toString().padLeft(2, '0');
@@ -393,33 +397,72 @@ class _UpdatesPageState extends State<UpdatesPage> with WidgetsBindingObserver {
     return raw.contains('T') ? raw.split('T').first : raw;
   }
 
-  (String headline, Color dotColor) _heroContent(LedgerColors colors) {
+  (String headline, IconData icon, Color color) _statusContent(
+    LedgerColors colors,
+  ) {
     return switch (_phase) {
       _UpdatesPhase.idle || _UpdatesPhase.checking => (
         'Checking for updates',
+        Icons.sync,
         colors.textSecondary,
       ),
-      _UpdatesPhase.upToDate => ("You're up to date", colors.positive),
-      _UpdatesPhase.available => ('Update available', colors.accent),
-      _UpdatesPhase.downloadingPatch => ('Downloading delta', colors.accent),
-      _UpdatesPhase.applyingPatch => ('Applying patch', colors.accent),
-      _UpdatesPhase.verifying => ('Verifying update', colors.accent),
-      _UpdatesPhase.downloadingFull => ('Downloading update', colors.accent),
-      _UpdatesPhase.readyToInstall => ('Ready to install', colors.positive),
-      _UpdatesPhase.installing => ('Installing update', colors.accent),
+      _UpdatesPhase.upToDate => (
+        "You're up to date",
+        Icons.check,
+        colors.positive,
+      ),
+      _UpdatesPhase.available => (
+        'Update available',
+        Icons.arrow_downward,
+        colors.negative,
+      ),
+      _UpdatesPhase.downloadingPatch => (
+        'Downloading delta',
+        Icons.arrow_downward,
+        colors.negative,
+      ),
+      _UpdatesPhase.applyingPatch => (
+        'Applying patch',
+        Icons.build_outlined,
+        colors.negative,
+      ),
+      _UpdatesPhase.verifying => (
+        'Verifying update',
+        Icons.shield_outlined,
+        colors.negative,
+      ),
+      _UpdatesPhase.downloadingFull => (
+        'Downloading update',
+        Icons.arrow_downward,
+        colors.negative,
+      ),
+      _UpdatesPhase.readyToInstall => (
+        'Ready to install',
+        Icons.check,
+        colors.positive,
+      ),
+      _UpdatesPhase.installing => (
+        'Installing update',
+        Icons.install_mobile,
+        colors.negative,
+      ),
       _UpdatesPhase.permissionRequired => (
         'Permission required',
+        Icons.lock_outline,
         colors.warning,
       ),
-      _UpdatesPhase.error => ('Update failed', colors.accent),
+      _UpdatesPhase.error => (
+        'Update failed',
+        Icons.priority_high,
+        colors.negative,
+      ),
     };
   }
 
   UpdateInfoCard _buildInfoCard(LedgerColors colors) {
     final info = _updateInfo;
-    final showRemote = info != null &&
-        info.hasUpdate &&
-        _phase != _UpdatesPhase.upToDate;
+    final showRemote =
+        info != null && info.hasUpdate && _phase != _UpdatesPhase.upToDate;
 
     if (!showRemote) {
       final isUpToDate = _phase == _UpdatesPhase.upToDate;
@@ -433,10 +476,6 @@ class _UpdatesPageState extends State<UpdatesPage> with WidgetsBindingObserver {
           UpdateDetailTileData(label: 'Build', value: _currentBuild),
           if (_primaryAbi.isNotEmpty)
             UpdateDetailTileData(label: 'Architecture', value: _primaryAbi),
-          UpdateDetailTileData(
-            label: 'Last checked',
-            value: _formatLastCheck(_lastCheckAt),
-          ),
         ],
       );
     }
@@ -447,10 +486,9 @@ class _UpdatesPageState extends State<UpdatesPage> with WidgetsBindingObserver {
         info.fullApkSizeBytes != null &&
         info.deltaPatchSizeBytes != null &&
         info.fullApkSizeBytes! > 0) {
-      final savedPct = ((1.0 -
-                  (info.deltaPatchSizeBytes! / info.fullApkSizeBytes!)) *
-              100)
-          .round();
+      final savedPct =
+          ((1.0 - (info.deltaPatchSizeBytes! / info.fullApkSizeBytes!)) * 100)
+              .round();
       if (savedPct > 0) {
         badgeText = 'Delta −$savedPct%';
         badgeColor = colors.positive;
@@ -460,12 +498,11 @@ class _UpdatesPageState extends State<UpdatesPage> with WidgetsBindingObserver {
     final sizeValue = info.hasDeltaPatch && info.deltaPatchSizeBytes != null
         ? UpdateInfo.formatBytes(info.deltaPatchSizeBytes!)
         : (info.fullApkSizeBytes != null
-            ? UpdateInfo.formatBytes(info.fullApkSizeBytes!)
-            : 'APK');
-    final sizeSublabel =
-        info.hasDeltaPatch && info.fullApkSizeBytes != null
-            ? 'Full: ${UpdateInfo.formatBytes(info.fullApkSizeBytes!)}'
-            : null;
+              ? UpdateInfo.formatBytes(info.fullApkSizeBytes!)
+              : 'APK');
+    final sizeSublabel = info.hasDeltaPatch && info.fullApkSizeBytes != null
+        ? 'Full: ${UpdateInfo.formatBytes(info.fullApkSizeBytes!)}'
+        : null;
 
     final published = _formatPublishedDate(info.publishedAt);
     final architecture = info.selectedAbi.isNotEmpty
@@ -491,21 +528,23 @@ class _UpdatesPageState extends State<UpdatesPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildBottomActionBar(LedgerColors colors) {
+  Widget _buildActions(LedgerColors colors) {
     const buttonShape = StadiumBorder();
-    const minBtnSize = Size.fromHeight(52);
+    const minBtnSize = Size.fromHeight(44);
     const buttonTextStyle = TextStyle(
-      fontSize: 14,
+      fontSize: 13,
       fontWeight: FontWeight.bold,
-      letterSpacing: 1.2,
+      letterSpacing: 0.8,
     );
 
-    ButtonStyle filledButtonStyle(Color backgroundColor) {
+    ButtonStyle filledButtonStyle(
+      Color backgroundColor, [
+      Color foregroundColor = Colors.white,
+    ]) {
       return ElevatedButton.styleFrom(
         backgroundColor: backgroundColor,
-        foregroundColor: Colors.white,
-        disabledBackgroundColor:
-            widget.isDark ? const Color(0xFF1A1A1A) : Colors.grey.shade200,
+        foregroundColor: foregroundColor,
+        disabledBackgroundColor: colors.surfaceSubtle,
         disabledForegroundColor: colors.textSecondary,
         elevation: 0,
         minimumSize: minBtnSize,
@@ -515,7 +554,10 @@ class _UpdatesPageState extends State<UpdatesPage> with WidgetsBindingObserver {
     }
 
     final primaryButtonStyle = filledButtonStyle(colors.accent);
-    final installButtonStyle = filledButtonStyle(colors.positive);
+    final installButtonStyle = filledButtonStyle(
+      colors.positive,
+      colors.onPositive,
+    );
 
     final secondaryButtonStyle = OutlinedButton.styleFrom(
       foregroundColor: colors.textPrimary,
@@ -529,9 +571,10 @@ class _UpdatesPageState extends State<UpdatesPage> with WidgetsBindingObserver {
     switch (_phase) {
       case _UpdatesPhase.idle:
       case _UpdatesPhase.upToDate:
-        content = ElevatedButton(
+        // Nothing to act on, so the button stays quiet.
+        content = OutlinedButton(
           key: const Key('updates_primary_button'),
-          style: primaryButtonStyle,
+          style: secondaryButtonStyle,
           onPressed: _checkForUpdates,
           child: const Text('CHECK FOR UPDATES'),
         );
@@ -599,8 +642,8 @@ class _UpdatesPageState extends State<UpdatesPage> with WidgetsBindingObserver {
         final retryAction = _readyApkPath != null
             ? _installReadyApk
             : (_updateInfo?.hasUpdate == true
-                ? _startDownloadAndInstall
-                : _checkForUpdates);
+                  ? _startDownloadAndInstall
+                  : _checkForUpdates);
         content = Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -631,209 +674,159 @@ class _UpdatesPageState extends State<UpdatesPage> with WidgetsBindingObserver {
         );
     }
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-      child: SafeArea(top: false, child: content),
+    return content;
+  }
+
+  Widget _buildStatus(LedgerColors colors) {
+    final (headline, icon, color) = _statusContent(colors);
+    final info = _updateInfo;
+    final String? subtitle = switch (_phase) {
+      _UpdatesPhase.upToDate =>
+        'Last checked ${_formatLastCheck(_lastCheckAt)}',
+      _UpdatesPhase.available when _telemetryText.isNotEmpty => _telemetryText,
+      _UpdatesPhase.available when info != null =>
+        'v${info.latestVersion} is ready to download',
+      _UpdatesPhase.readyToInstall => _telemetryText,
+      _ when _isBusy && _telemetryText.isNotEmpty => _telemetryText,
+      _ => null,
+    };
+
+    return Row(
+      children: [
+        Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.12),
+            shape: BoxShape.circle,
+          ),
+          child: Icon(icon, size: 20, color: color),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                headline,
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: colors.textPrimary,
+                ),
+              ),
+              if (subtitle != null && subtitle.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: colors.textSecondary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = LedgerTheme.fallbackFor(isDark: widget.isDark);
-    final (headline, dotColor) = _heroContent(colors);
-    final showProgress = _isBusy;
     final info = _updateInfo;
-    final showChangelog = info != null &&
+    final errorMessage = _errorMessage ?? '';
+    final showChangelog =
+        info != null &&
         info.hasUpdate &&
         info.releaseNotes.trim().isNotEmpty &&
         _phase != _UpdatesPhase.upToDate;
 
-    final String? subtitle = switch (_phase) {
-      _UpdatesPhase.upToDate =>
-        'Ledger v$_currentVersion · checked ${_formatLastCheck(_lastCheckAt)}',
-      _UpdatesPhase.available =>
-        info != null ? 'v${info.latestVersion} is ready to download' : null,
-      _UpdatesPhase.readyToInstall => 'Verified and ready to install',
-      _ => null,
-    };
-
     return Scaffold(
       appBar: AppBar(title: const Text('UPDATES')),
-      body: Column(
-        children: [
-          Expanded(
-            child: RefreshIndicator(
-              color: colors.accent,
-              backgroundColor: colors.surfaceElevated,
-              onRefresh: _isBusy ? () async {} : _checkForUpdates,
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 220),
-                      transitionBuilder: (child, animation) {
-                        return FadeTransition(
-                          opacity: animation,
-                          child: SlideTransition(
-                            position: Tween<Offset>(
-                              begin: const Offset(0, 0.08),
-                              end: Offset.zero,
-                            ).animate(animation),
-                            child: child,
-                          ),
-                        );
-                      },
-                      child: Column(
-                        key: ValueKey(_phase),
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              Container(
-                                width: 10,
-                                height: 10,
-                                decoration: BoxDecoration(
-                                  color: dotColor,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Text(
-                                  headline,
-                                  style: TextStyle(
-                                    fontSize: 30,
-                                    fontWeight: FontWeight.bold,
-                                    letterSpacing: -0.6,
-                                    color: colors.textPrimary,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (subtitle != null) ...[
-                            const SizedBox(height: 6),
-                            Text(
-                              subtitle,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: colors.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-
-                    if (showProgress) ...[
-                      const SizedBox(height: 28),
-                      WavyProgressIndicator(
-                        value: _progressValue,
-                        color: colors.accent,
-                        trackColor: widget.isDark
-                            ? Colors.white.withValues(alpha: 0.14)
-                            : Colors.black.withValues(alpha: 0.10),
-                      ),
-                      if (_telemetryText.isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        Text(
-                          _telemetryText,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontFamily: colors.monoFontFamily,
-                            color: colors.textSecondary,
-                          ),
-                        ),
-                      ],
-                      if (_fellBackToFull &&
-                          _phase == _UpdatesPhase.downloadingFull) ...[
-                        const SizedBox(height: 6),
-                        Text(
-                          'Delta patch unavailable — downloading full APK instead.',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: colors.warning,
-                          ),
-                        ),
-                      ],
-                    ] else if (_telemetryText.isNotEmpty &&
-                        _errorMessage == null &&
-                        _phase != _UpdatesPhase.upToDate &&
-                        _phase != _UpdatesPhase.readyToInstall) ...[
-                      const SizedBox(height: 12),
-                      Text(
-                        _telemetryText,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: colors.textSecondary,
-                        ),
-                      ),
-                    ],
-
-                    if (_errorMessage != null && _errorMessage!.isNotEmpty) ...[
-                      const SizedBox(height: 20),
-                      IntrinsicHeight(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Container(
-                              width: 2,
-                              color: _phase == _UpdatesPhase.permissionRequired
-                                  ? colors.warning
-                                  : colors.accent,
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                _errorMessage!,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  height: 1.45,
-                                  color: colors.textPrimary
-                                      .withValues(alpha: 0.85),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-
-                    const SizedBox(height: 28),
-                    _buildInfoCard(colors),
-
-                    if (showChangelog) ...[
-                      const SizedBox(height: 32),
-                      Text(
-                        "WHAT'S NEW",
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 2,
-                          color: colors.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        info.releaseNotes.trim(),
-                        style: TextStyle(
-                          fontSize: 14,
-                          height: 1.6,
-                          color: colors.textPrimary.withValues(alpha: 0.85),
-                        ),
-                      ),
-                    ],
-                  ],
+      body: RefreshIndicator(
+        color: colors.accent,
+        backgroundColor: colors.surfaceElevated,
+        onRefresh: _isBusy ? () async {} : _checkForUpdates,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildStatus(colors),
+              if (_isBusy) ...[
+                const SizedBox(height: 18),
+                WavyProgressIndicator(
+                  value: _progressValue,
+                  color: colors.accent,
+                  trackColor: colors.border,
                 ),
-              ),
-            ),
+              ],
+              if (_fellBackToFull &&
+                  _phase == _UpdatesPhase.downloadingFull) ...[
+                const SizedBox(height: 10),
+                Text(
+                  'Delta patch unavailable — downloading full APK instead.',
+                  style: TextStyle(fontSize: 13, color: colors.warning),
+                ),
+              ],
+              if (errorMessage.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Container(
+                  key: const Key('updates_error_banner'),
+                  child: IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Container(
+                          width: 3,
+                          decoration: BoxDecoration(
+                            color: _phase == _UpdatesPhase.permissionRequired
+                                ? colors.warning
+                                : colors.negative,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            errorMessage,
+                            style: TextStyle(
+                              fontSize: 13,
+                              height: 1.45,
+                              color: colors.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 18),
+              _buildActions(colors),
+              const SizedBox(height: 16),
+              _buildInfoCard(colors),
+              if (showChangelog) ...[
+                Divider(height: 1, thickness: 1, color: colors.border),
+                const SizedBox(height: 20),
+                SectionLabel("WHAT'S NEW", isDark: widget.isDark),
+                const SizedBox(height: 8),
+                Text(
+                  info.releaseNotes.trim(),
+                  style: TextStyle(
+                    fontSize: 14,
+                    height: 1.5,
+                    color: colors.textPrimary,
+                  ),
+                ),
+              ],
+            ],
           ),
-          _buildBottomActionBar(colors),
-        ],
+        ),
       ),
     );
   }

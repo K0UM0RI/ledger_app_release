@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/ledger_theme.dart';
+import 'ledger_ui.dart';
 
 class QuickCalculatorController {
   double accumulatedTotal = 0.0;
@@ -95,8 +96,10 @@ class _QuickCalculatorTabState extends State<QuickCalculatorTab> {
       }
       if (key == '⌫') {
         if (_c.currentInput.isNotEmpty) {
-          _c.currentInput =
-              _c.currentInput.substring(0, _c.currentInput.length - 1);
+          _c.currentInput = _c.currentInput.substring(
+            0,
+            _c.currentInput.length - 1,
+          );
         }
         return;
       }
@@ -185,17 +188,17 @@ class _QuickCalculatorTabState extends State<QuickCalculatorTab> {
     String label, {
     Color? textColor,
     Color? bgColor,
-    double fontSize = 28,
+    double fontSize = 21,
     int flex = 1,
   }) {
-    final defaultBg =
-        widget.isDark ? const Color(0xFF171717) : Colors.grey[200]!;
-    final defaultText = widget.isDark ? Colors.white : Colors.black87;
+    final colors = LedgerTheme.fallbackFor(isDark: widget.isDark);
+    final defaultBg = colors.surfaceElevated;
+    final defaultText = colors.textPrimary;
 
     return Expanded(
       flex: flex,
       child: Padding(
-        padding: const EdgeInsets.all(6.0),
+        padding: const EdgeInsets.all(4),
         child: SizedBox.expand(
           child: ElevatedButton(
             style: ElevatedButton.styleFrom(
@@ -204,7 +207,7 @@ class _QuickCalculatorTabState extends State<QuickCalculatorTab> {
               elevation: 0,
               padding: EdgeInsets.zero,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(40),
+                borderRadius: BorderRadius.circular(16),
               ),
             ),
             onPressed: () => _onCalcKeyPress(label),
@@ -226,14 +229,13 @@ class _QuickCalculatorTabState extends State<QuickCalculatorTab> {
   Widget build(BuildContext context) {
     final colors = LedgerTheme.fallbackFor(isDark: widget.isDark);
     final liveResult = _liveTotal;
-    final totalText = "${liveResult.toStringAsFixed(2)} MAD";
     final currentStepText = !_c.hasAccumulated
         ? (_c.currentInput.isEmpty ? "0" : _c.currentInput)
         : "${_c.pendingOperator} ${_c.currentInput.isEmpty ? '' : _c.currentInput}";
 
     final accentRed = colors.accent;
-    const opGreen = Color(0xFF4CAF50);
-    final opBg = widget.isDark ? const Color(0xFF1F1F1F) : Colors.grey[300]!;
+    final opColor = colors.textPrimary;
+    final opBg = colors.surfaceSubtle;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
@@ -244,36 +246,37 @@ class _QuickCalculatorTabState extends State<QuickCalculatorTab> {
             child: Container(
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.end,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    reverse: true,
-                    child: Text(
-                      totalText,
+              alignment: Alignment.bottomRight,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.bottomRight,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    MoneyText(
+                      liveResult,
+                      fontSize: 26,
+                      color: liveResult < 0
+                          ? colors.negative
+                          : colors.textPrimary,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      currentStepText,
+                      maxLines: 1,
                       style: TextStyle(
-                        fontSize: 40,
-                        fontWeight: FontWeight.w600,
-                        color: liveResult < 0 ? accentRed : colors.textPrimary,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w500,
+                        color: colors.textSecondary,
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    currentStepText,
-                    style: const TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w500,
-                      color: opGreen,
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
-          Divider(color: colors.border, height: 20, thickness: 1),
+          const SizedBox(height: 8),
           Expanded(
             flex: 7,
             child: Column(
@@ -283,27 +286,27 @@ class _QuickCalculatorTabState extends State<QuickCalculatorTab> {
                     children: [
                       _buildCalcButton(
                         'C',
-                        textColor: accentRed,
+                        textColor: colors.negative,
                         bgColor: opBg,
-                        fontSize: 26,
+                        fontSize: 20,
                       ),
                       _buildCalcButton(
                         '+/-',
-                        textColor: opGreen,
+                        textColor: opColor,
                         bgColor: opBg,
-                        fontSize: 24,
+                        fontSize: 18,
                       ),
                       _buildCalcButton(
                         '⌫',
-                        textColor: opGreen,
+                        textColor: opColor,
                         bgColor: opBg,
-                        fontSize: 26,
+                        fontSize: 20,
                       ),
                       _buildCalcButton(
                         '÷',
-                        textColor: opGreen,
+                        textColor: opColor,
                         bgColor: opBg,
-                        fontSize: 34,
+                        fontSize: 26,
                       ),
                     ],
                   ),
@@ -316,9 +319,9 @@ class _QuickCalculatorTabState extends State<QuickCalculatorTab> {
                       _buildCalcButton('9'),
                       _buildCalcButton(
                         '×',
-                        textColor: opGreen,
+                        textColor: opColor,
                         bgColor: opBg,
-                        fontSize: 32,
+                        fontSize: 25,
                       ),
                     ],
                   ),
@@ -331,9 +334,9 @@ class _QuickCalculatorTabState extends State<QuickCalculatorTab> {
                       _buildCalcButton('6'),
                       _buildCalcButton(
                         '-',
-                        textColor: opGreen,
+                        textColor: opColor,
                         bgColor: opBg,
-                        fontSize: 36,
+                        fontSize: 26,
                       ),
                     ],
                   ),
@@ -346,9 +349,9 @@ class _QuickCalculatorTabState extends State<QuickCalculatorTab> {
                       _buildCalcButton('3'),
                       _buildCalcButton(
                         '+',
-                        textColor: opGreen,
+                        textColor: opColor,
                         bgColor: opBg,
-                        fontSize: 32,
+                        fontSize: 25,
                       ),
                     ],
                   ),
@@ -357,11 +360,11 @@ class _QuickCalculatorTabState extends State<QuickCalculatorTab> {
                   child: Row(
                     children: [
                       _buildCalcButton('0', flex: 2),
-                      _buildCalcButton('.', fontSize: 32),
+                      _buildCalcButton('.', fontSize: 25),
                       Expanded(
                         flex: 1,
                         child: Padding(
-                          padding: const EdgeInsets.all(6.0),
+                          padding: const EdgeInsets.all(4),
                           child: SizedBox.expand(
                             child: ElevatedButton(
                               style: ElevatedButton.styleFrom(
@@ -370,13 +373,13 @@ class _QuickCalculatorTabState extends State<QuickCalculatorTab> {
                                 elevation: 0,
                                 padding: EdgeInsets.zero,
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(40),
+                                  borderRadius: BorderRadius.circular(16),
                                 ),
                               ),
                               onPressed: _validateCalculatorAmount,
                               child: const Icon(
                                 Icons.check,
-                                size: 32,
+                                size: 26,
                                 color: Colors.white,
                               ),
                             ),
