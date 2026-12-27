@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../config/app_config.dart';
@@ -18,6 +19,8 @@ class SettingsPage extends StatefulWidget {
   final Function(bool) onThemeChanged;
   final DriveSyncService? syncService;
   final String? snapshotRestoreEmail;
+  final SettingsStorage? settingsStorage;
+  final UpdateService? updateService;
 
   const SettingsPage({
     super.key,
@@ -26,6 +29,8 @@ class SettingsPage extends StatefulWidget {
     required this.onThemeChanged,
     this.syncService,
     this.snapshotRestoreEmail,
+    this.settingsStorage,
+    this.updateService,
   });
 
   @override
@@ -37,6 +42,13 @@ class _SettingsPageState extends State<SettingsPage> {
 
   late bool _isDark;
   bool _isConnectingDrive = false;
+  bool _autoCheckUpdates = false;
+  bool _updatePrefsTouched = false;
+  String? _availableUpdateVersion;
+  late final SettingsStorage _settingsStorage =
+      widget.settingsStorage ?? SettingsStorage();
+  late final UpdateService _updateService =
+      widget.updateService ?? UpdateService();
   late final Future<(PackageInfo, String)> _appInfoFuture;
 
   @override
@@ -45,9 +57,46 @@ class _SettingsPageState extends State<SettingsPage> {
     _isDark = widget.isDark;
     _appInfoFuture = Future.wait([
       PackageInfo.fromPlatform(),
-      UpdateService().getPrimaryAbi(),
+      _updateService.getPrimaryAbi(),
     ]).then((results) => (results[0] as PackageInfo, results[1] as String));
     widget.syncService?.addListener(_onSyncChanged);
+    unawaited(_loadUpdatePreferences());
+  }
+
+  Future<void> _loadUpdatePreferences() async {
+    final enabled = await _settingsStorage.readAutoCheckUpdates();
+    final available = enabled
+        ? await _settingsStorage.readAvailableUpdateVersion()
+        : null;
+    if (!mounted || _updatePrefsTouched) return;
+    setState(() {
+      _autoCheckUpdates = enabled;
+      _availableUpdateVersion = available;
+    });
+  }
+
+  Future<void> _handleToggleAutoCheckUpdates(bool value) async {
+    _updatePrefsTouched = true;
+    setState(() {
+      _autoCheckUpdates = value;
+      if (!value) {
+        _availableUpdateVersion = null;
+      }
+    });
+    await _settingsStorage.writeAutoCheckUpdates(value);
+    if (!value) {
+      await _settingsStorage.writeAvailableUpdateVersion(null);
+      return;
+    }
+
+    final latest = await _updateService.checkForAvailableVersion();
+    if (mounted && _autoCheckUpdates) {
+      setState(() {
+        _availableUpdateVersion = latest;
+      });
+    }
+    await _settingsStorage.writeLastUpdateCheckAt(DateTime.now());
+    await _settingsStorage.writeAvailableUpdateVersion(latest);
   }
 
   @override
@@ -548,15 +597,79 @@ class _SettingsPageState extends State<SettingsPage> {
                 color: _colors.textPrimary,
               ),
               title: const Text("Updates"),
-              trailing: Icon(Icons.chevron_right, color: _colors.textSecondary),
-              onTap: () {
-                Navigator.push(
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_autoCheckUpdates && _availableUpdateVersion != null) ...[
+                    Container(
+                      key: const Key('settings_update_badge'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: LedgerColors.nothingRed.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: LedgerColors.nothingRed.withValues(
+                            alpha: 0.45,
+                          ),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: const BoxDecoration(
+                              color: LedgerColors.nothingRed,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            'v$_availableUpdateVersion',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: _colors.negative,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  Icon(Icons.chevron_right, color: _colors.textSecondary),
+                ],
+              ),
+              onTap: () async {
+                await Navigator.push(
                   context,
                   MaterialPageRoute(
-                    builder: (context) => UpdatesPage(isDark: _isDark),
+                    builder: (context) => UpdatesPage(
+                      isDark: _isDark,
+                      settingsStorage: _settingsStorage,
+                      updateService: _updateService,
+                    ),
                   ),
                 );
+                if (mounted) {
+                  _updatePrefsTouched = false;
+                  unawaited(_loadUpdatePreferences());
+                }
               },
+            ),
+            SwitchListTile(
+              key: const Key('settings_auto_check_updates_switch'),
+              title: const Text("Auto-Check Updates"),
+              secondary: Icon(
+                Icons.notifications_outlined,
+                color: _colors.textPrimary,
+              ),
+              value: _autoCheckUpdates,
+              onChanged: _handleToggleAutoCheckUpdates,
             ),
             ListTile(
               key: const Key('settings_view_data_tile'),

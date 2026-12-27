@@ -55,7 +55,7 @@ class FriendStorage {
   final Future<Directory> Function()? _directoryProvider;
 
   FriendStorage({Future<Directory> Function()? directoryProvider})
-      : _directoryProvider = directoryProvider;
+    : _directoryProvider = directoryProvider;
 
   Future<Directory> _getDirectory() {
     final provider = _directoryProvider;
@@ -154,7 +154,9 @@ class FriendStorage {
 
     if (decoded is List) {
       list = decoded;
-    } else if (decoded is Map && decoded.containsKey('friends') && decoded['friends'] is List) {
+    } else if (decoded is Map &&
+        decoded.containsKey('friends') &&
+        decoded['friends'] is List) {
       list = decoded['friends'] as List;
     } else {
       throw FormatException('JSON content must be a list of friends.');
@@ -188,7 +190,7 @@ class FriendStorage {
 
       final existingFriends = await readFile();
       final Map<String, Friend> friendMap = {
-        for (var f in existingFriends) f.name.toLowerCase(): f
+        for (var f in existingFriends) f.name.toLowerCase(): f,
       };
 
       for (var imported in newFriends) {
@@ -197,11 +199,13 @@ class FriendStorage {
           final existing = friendMap[key]!;
           bool added = false;
           for (var tx in imported.transactions) {
-            bool exists = existing.transactions.any((eTx) =>
-                eTx.id == tx.id ||
-                (eTx.amount == tx.amount &&
-                    eTx.reason == tx.reason &&
-                    eTx.date.isAtSameMomentAs(tx.date)));
+            bool exists = existing.transactions.any(
+              (eTx) =>
+                  eTx.id == tx.id ||
+                  (eTx.amount == tx.amount &&
+                      eTx.reason == tx.reason &&
+                      eTx.date.isAtSameMomentAs(tx.date)),
+            );
             if (!exists) {
               existing.addTransaction(tx);
               added = true;
@@ -227,7 +231,7 @@ class SettingsStorage {
   final Future<Directory> Function()? _directoryProvider;
 
   SettingsStorage({Future<Directory> Function()? directoryProvider})
-      : _directoryProvider = directoryProvider;
+    : _directoryProvider = directoryProvider;
 
   Future<Directory> _getDirectory() {
     final provider = _directoryProvider;
@@ -254,8 +258,9 @@ class SettingsStorage {
   }
 
   Future<Map<String, dynamic>> _readSettingsMap() async {
-    final file = await _localFile;
+    File? file;
     try {
+      file = await _localFile;
       if (!await file.exists()) return {};
 
       final contents = await file.readAsString();
@@ -266,6 +271,7 @@ class SettingsStorage {
       return {};
     } catch (e) {
       await _appendErrorLog('SettingsStorage._readSettingsMap', e);
+      if (file == null) return {};
       final bakFile = File('${file.path}.bak');
       try {
         if (await bakFile.exists()) {
@@ -340,6 +346,50 @@ class SettingsStorage {
       await _appendErrorLog('SettingsStorage.writeLastUpdateCheckAt', e);
     }
   }
+
+  // LOAD: Returns true if automatic update checks are enabled (opt-in, defaults to false)
+  Future<bool> readAutoCheckUpdates() async {
+    final map = await _readSettingsMap();
+    return (map['autoCheckUpdates'] as bool?) ?? false;
+  }
+
+  // SAVE: Persists the opt-in automatic update check preference
+  Future<void> writeAutoCheckUpdates(bool enabled) async {
+    try {
+      final map = await _readSettingsMap();
+      map['autoCheckUpdates'] = enabled;
+      final file = await _localFile;
+      await _atomicWriteString(file, jsonEncode(map));
+    } catch (e) {
+      await _appendErrorLog('SettingsStorage.writeAutoCheckUpdates', e);
+    }
+  }
+
+  // LOAD: Returns cached available update version string, or null if none
+  Future<String?> readAvailableUpdateVersion() async {
+    final map = await _readSettingsMap();
+    final raw = map['availableUpdateVersion'];
+    if (raw is String && raw.trim().isNotEmpty) {
+      return raw.trim();
+    }
+    return null;
+  }
+
+  // SAVE: Persists or clears the cached available update version
+  Future<void> writeAvailableUpdateVersion(String? version) async {
+    try {
+      final map = await _readSettingsMap();
+      if (version != null && version.trim().isNotEmpty) {
+        map['availableUpdateVersion'] = version.trim();
+      } else {
+        map.remove('availableUpdateVersion');
+      }
+      final file = await _localFile;
+      await _atomicWriteString(file, jsonEncode(map));
+    } catch (e) {
+      await _appendErrorLog('SettingsStorage.writeAvailableUpdateVersion', e);
+    }
+  }
 }
 
 class SyncMetadata {
@@ -402,7 +452,8 @@ class SyncMetadata {
       autoArchiveUpdatedAt: clearAutoArchiveUpdatedAt
           ? null
           : (autoArchiveUpdatedAt ?? this.autoArchiveUpdatedAt),
-      deletedFriends: deletedFriends ?? Map<String, DateTime>.from(this.deletedFriends),
+      deletedFriends:
+          deletedFriends ?? Map<String, DateTime>.from(this.deletedFriends),
     );
   }
 
@@ -468,7 +519,7 @@ class SyncMetadataStorage {
   final Future<Directory> Function()? _directoryProvider;
 
   SyncMetadataStorage({Future<Directory> Function()? directoryProvider})
-      : _directoryProvider = directoryProvider;
+    : _directoryProvider = directoryProvider;
 
   Future<Directory> _getDirectory() {
     final provider = _directoryProvider;

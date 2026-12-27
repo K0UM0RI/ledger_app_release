@@ -118,6 +118,7 @@ class _UpdatesPageState extends State<UpdatesPage> with WidgetsBindingObserver {
     if (!mounted) return;
     if (event.status == 'SUCCESS') {
       HapticFeedback.mediumImpact();
+      unawaited(_settingsStorage.writeAvailableUpdateVersion(null));
       setState(() {
         _phase = _UpdatesPhase.upToDate;
         _progressValue = 1.0;
@@ -170,6 +171,9 @@ class _UpdatesPageState extends State<UpdatesPage> with WidgetsBindingObserver {
       final info = await _updateService.checkForUpdate();
       final now = DateTime.now();
       await _settingsStorage.writeLastUpdateCheckAt(now);
+      await _settingsStorage.writeAvailableUpdateVersion(
+        info.hasUpdate ? info.latestVersion : null,
+      );
       if (!mounted) return;
       setState(() {
         _updateInfo = info;

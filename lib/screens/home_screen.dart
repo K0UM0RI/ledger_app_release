@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import '../models/friend.dart';
 import '../services/drive_sync_service.dart';
 import '../services/storage_service.dart';
+import '../services/update_service.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/add_friend_dialog.dart';
 import '../widgets/ledger_ui.dart';
@@ -18,6 +20,8 @@ class LedgerHome extends StatefulWidget {
   final List<Friend>? initialFriends;
   final bool initialAutoArchive;
   final DriveSyncService? syncService;
+  final SettingsStorage? settingsStorage;
+  final UpdateService? updateService;
 
   const LedgerHome({
     super.key,
@@ -26,6 +30,8 @@ class LedgerHome extends StatefulWidget {
     this.initialFriends,
     this.initialAutoArchive = true,
     this.syncService,
+    this.settingsStorage,
+    this.updateService,
   });
 
   @override
@@ -36,11 +42,17 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
   List<Friend> _friends = [];
   List<Friend> _filteredFriends = [];
   final FriendStorage _storage = FriendStorage();
-  final SettingsStorage _settingsStorage = SettingsStorage();
+  late final SettingsStorage _settingsStorage =
+      widget.settingsStorage ?? SettingsStorage();
+  late final UpdateService _updateService =
+      widget.updateService ?? UpdateService();
   late final DriveSyncService _syncService;
   late final bool _ownsSyncService;
   bool _isLoading = true;
   bool _autoArchiveZeroBalance = true;
+  bool _autoCheckUpdates = false;
+  String? _availableUpdateVersion;
+  bool _isCheckingUpdateBadge = false;
   String _searchQuery = '';
   String _filterMode = 'All'; // 'All', 'They Owe Me', 'I Owe'
   String _sortMode = 'Name'; // 'Name', 'Amount', 'Date'
@@ -95,11 +107,15 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
       unawaited(_commitPendingDelete());
       return;
     }
-    if (state == AppLifecycleState.resumed &&
-        widget.initialFriends == null &&
-        _syncService.isConnected &&
-        _syncService.autoSyncEnabled) {
-      _syncService.syncNow(isAutomatic: true);
+    if (state == AppLifecycleState.resumed) {
+      if (widget.initialFriends == null &&
+          _syncService.isConnected &&
+          _syncService.autoSyncEnabled) {
+        _syncService.syncNow(isAutomatic: true);
+      }
+      if (_autoCheckUpdates) {
+        unawaited(_refreshUpdateNotification(allowNetworkCheck: true));
+      }
     }
   }
 
@@ -128,6 +144,9 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
         _filteredFriends = filtered;
         _isLoading = false;
       });
+      if (widget.settingsStorage != null) {
+        unawaited(_refreshUpdateNotification(allowNetworkCheck: true));
+      }
       return;
     }
 
@@ -148,6 +167,67 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
       _filteredFriends = filtered;
       _isLoading = false;
     });
+    unawaited(_refreshUpdateNotification(allowNetworkCheck: true));
+  }
+
+  Future<void> _refreshUpdateNotification({
+    required bool allowNetworkCheck,
+  }) async {
+    final enabled = await _settingsStorage.readAutoCheckUpdates();
+    if (!mounted) return;
+    if (!enabled) {
+      if (_autoCheckUpdates || _availableUpdateVersion != null) {
+        setState(() {
+          _autoCheckUpdates = false;
+          _availableUpdateVersion = null;
+        });
+      }
+      return;
+    }
+
+    String? cached = await _settingsStorage.readAvailableUpdateVersion();
+    if (cached != null) {
+      try {
+        final pkg = await PackageInfo.fromPlatform();
+        final currentBuild = int.tryParse(pkg.buildNumber) ?? 0;
+        if (!UpdateService.isNewerVersion(
+          remoteVersion: cached,
+          remoteBuild: 0,
+          localVersion: pkg.version,
+          localBuild: currentBuild,
+        )) {
+          cached = null;
+          await _settingsStorage.writeAvailableUpdateVersion(null);
+        }
+      } catch (_) {}
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _autoCheckUpdates = true;
+      _availableUpdateVersion = cached;
+    });
+
+    if (!allowNetworkCheck || _isCheckingUpdateBadge) return;
+    final lastCheck = await _settingsStorage.readLastUpdateCheckAt();
+    if (lastCheck != null &&
+        DateTime.now().difference(lastCheck) < const Duration(hours: 6)) {
+      return;
+    }
+
+    _isCheckingUpdateBadge = true;
+    try {
+      final latest = await _updateService.checkForAvailableVersion();
+      if (mounted && _autoCheckUpdates) {
+        setState(() {
+          _availableUpdateVersion = latest;
+        });
+      }
+      await _settingsStorage.writeLastUpdateCheckAt(DateTime.now());
+      await _settingsStorage.writeAvailableUpdateVersion(latest);
+    } finally {
+      _isCheckingUpdateBadge = false;
+    }
   }
 
   bool _applyAutoArchiveToAll(List<Friend> friendsList) {
@@ -299,6 +379,8 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
           isDark: widget.isDark,
           onThemeChanged: widget.onThemeChanged,
           syncService: _syncService,
+          settingsStorage: _settingsStorage,
+          updateService: _updateService,
         ),
       ),
     );
@@ -308,6 +390,8 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
         _isLoading = true;
       });
       _loadFromDisk();
+    } else if (mounted) {
+      unawaited(_refreshUpdateNotification(allowNetworkCheck: false));
     }
   }
 
@@ -650,17 +734,24 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
       );
     }
 
+    final colors = LedgerTheme.fallbackFor(isDark: widget.isDark);
     return AppBar(
       title: const Text("LEDGER"),
       actions: [
         _buildCloudStatusButton(),
         IconButton(
           icon: Badge(
+            key: const Key('home_archive_badge'),
             isLabelVisible: archivedCount > 0,
-            backgroundColor: LedgerColors.nothingRed,
+            backgroundColor: colors.surfaceSubtle,
+            textColor: colors.textPrimary,
             label: Text(
               '$archivedCount',
-              style: const TextStyle(color: Colors.white, fontSize: 10),
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+              ),
             ),
             child: const Icon(Icons.archive_outlined),
           ),
@@ -668,7 +759,14 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
           onPressed: _handleArchiveClick,
         ),
         IconButton(
-          icon: const Icon(Icons.settings_outlined),
+          icon: Badge(
+            key: const Key('home_settings_update_badge'),
+            isLabelVisible:
+                _autoCheckUpdates && _availableUpdateVersion != null,
+            backgroundColor: LedgerColors.nothingRed,
+            smallSize: 8,
+            child: const Icon(Icons.settings_outlined),
+          ),
           tooltip: 'Settings',
           onPressed: _handleSettingsClick,
         ),

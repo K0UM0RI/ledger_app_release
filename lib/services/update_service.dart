@@ -145,10 +145,7 @@ class UpdateInstallEvent {
   final String status; // 'SUCCESS' | 'ABORTED' | 'FAILED'
   final String message;
 
-  const UpdateInstallEvent({
-    required this.status,
-    required this.message,
-  });
+  const UpdateInstallEvent({required this.status, required this.message});
 }
 
 class UpdateService {
@@ -156,8 +153,9 @@ class UpdateService {
       'https://raw.githubusercontent.com/K0UM0RI/ledger_app_release/main/version.json';
   static const String githubApiReleasesUrl =
       'https://api.github.com/repos/K0UM0RI/ledger_app_release/releases/latest';
-  static const MethodChannel _channel =
-      MethodChannel('com.koumori.ledger/updater');
+  static const MethodChannel _channel = MethodChannel(
+    'com.koumori.ledger/updater',
+  );
 
   static final StreamController<UpdateInstallEvent> _installEventsController =
       StreamController<UpdateInstallEvent>.broadcast();
@@ -215,17 +213,18 @@ class UpdateService {
         'getDeviceUpdateInfo',
       );
       if (raw == null) return const DeviceUpdateInfo();
-      final abis = (raw['supportedAbis'] as List<dynamic>?)
+      final abis =
+          (raw['supportedAbis'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??
           const <String>[];
       return DeviceUpdateInfo(
-        primaryAbi: raw['primaryAbi'] as String? ??
-            (abis.isNotEmpty ? abis.first : ''),
+        primaryAbi:
+            raw['primaryAbi'] as String? ?? (abis.isNotEmpty ? abis.first : ''),
         supportedAbis: abis,
         sourceApkPath: raw['sourceApkPath'] as String? ?? '',
-        installedApkSha256:
-            (raw['installedApkSha256'] as String? ?? '').toLowerCase(),
+        installedApkSha256: (raw['installedApkSha256'] as String? ?? '')
+            .toLowerCase(),
       );
     } catch (_) {
       return const DeviceUpdateInfo();
@@ -234,10 +233,9 @@ class UpdateService {
 
   Future<String?> computeFileSha256(String path) async {
     try {
-      final hash = await _channel.invokeMethod<String>(
-        'computeFileSha256',
-        {'path': path},
-      );
+      final hash = await _channel.invokeMethod<String>('computeFileSha256', {
+        'path': path,
+      });
       return hash?.toLowerCase();
     } catch (_) {
       return null;
@@ -245,10 +243,9 @@ class UpdateService {
   }
 
   Future<String> installLocalApk(String path) async {
-    final res = await _channel.invokeMethod<String>(
-      'installApk',
-      {'path': path},
-    );
+    final res = await _channel.invokeMethod<String>('installApk', {
+      'path': path,
+    });
     return res ?? 'OK';
   }
 
@@ -366,6 +363,55 @@ class UpdateService {
     );
   }
 
+  /// Lightweight check returning the newer version string if available, or null.
+  /// Avoids calling [getDeviceUpdateInfo] so no APK hashing is performed.
+  Future<String?> checkForAvailableVersion() async {
+    try {
+      final packageInfo = await PackageInfo.fromPlatform();
+      final currentVersion = packageInfo.version;
+      final currentBuildNumber = int.tryParse(packageInfo.buildNumber) ?? 0;
+
+      try {
+        final json = await _fetchJson(versionJsonUrl);
+        if (json != null) {
+          final latestVersion = (json['version'] as String? ?? '').trim();
+          final latestBuild = (json['buildNumber'] as num?)?.toInt() ?? 0;
+          if (latestVersion.isNotEmpty) {
+            return isNewerVersion(
+                  remoteVersion: latestVersion,
+                  remoteBuild: latestBuild,
+                  localVersion: currentVersion,
+                  localBuild: currentBuildNumber,
+                )
+                ? latestVersion
+                : null;
+          }
+        }
+      } catch (_) {
+        // Fallback to GitHub Releases API
+      }
+
+      final releaseJson = await _fetchJson(githubApiReleasesUrl);
+      if (releaseJson != null) {
+        final tagName = (releaseJson['tag_name'] as String? ?? '')
+            .replaceFirst('v', '')
+            .trim();
+        if (tagName.isNotEmpty &&
+            isNewerVersion(
+              remoteVersion: tagName,
+              remoteBuild: 0,
+              localVersion: currentVersion,
+              localBuild: currentBuildNumber,
+            )) {
+          return tagName;
+        }
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Check if a newer version is available on GitHub.
   Future<UpdateInfo> checkForUpdate() async {
     final packageInfo = await PackageInfo.fromPlatform();
@@ -392,9 +438,12 @@ class UpdateService {
     try {
       final releaseJson = await _fetchJson(githubApiReleasesUrl);
       if (releaseJson != null) {
-        final tagName =
-            (releaseJson['tag_name'] as String? ?? '').replaceFirst('v', '');
-        final releaseNotes = releaseJson['body'] as String? ??
+        final tagName = (releaseJson['tag_name'] as String? ?? '').replaceFirst(
+          'v',
+          '',
+        );
+        final releaseNotes =
+            releaseJson['body'] as String? ??
             'Bug fixes and performance improvements.';
         final publishedAt = releaseJson['published_at'] as String? ?? '';
         String apkUrl = '';
@@ -427,7 +476,8 @@ class UpdateService {
               'https://github.com/K0UM0RI/ledger_app_release/releases/download/v$tagName/ledger-v$tagName-arm64-v8a.apk';
         }
 
-        final hasUpdate = tagName.isNotEmpty &&
+        final hasUpdate =
+            tagName.isNotEmpty &&
             isNewerVersion(
               remoteVersion: tagName,
               remoteBuild: 0,
@@ -506,33 +556,39 @@ class UpdateService {
                 final sizeLabel = total > 0
                     ? '${UpdateInfo.formatBytes(received)} / ${UpdateInfo.formatBytes(total)}'
                     : UpdateInfo.formatBytes(received);
-                controller.add(UpdateProgress(
-                  stage: UpdateStage.downloadingPatch,
-                  progress: fraction,
-                  message: 'Downloading delta patch: $pct% ($sizeLabel)',
-                  receivedBytes: received,
-                  totalBytes: total,
-                  bytesPerSecond: speed,
-                ));
+                controller.add(
+                  UpdateProgress(
+                    stage: UpdateStage.downloadingPatch,
+                    progress: fraction,
+                    message: 'Downloading delta patch: $pct% ($sizeLabel)',
+                    receivedBytes: received,
+                    totalBytes: total,
+                    bytesPerSecond: speed,
+                  ),
+                );
               },
             );
 
             if (cancelToken?.isCancelled == true) {
-              controller.add(const UpdateProgress(
-                stage: UpdateStage.cancelled,
-                progress: 0,
-                message: 'Download cancelled.',
-              ));
+              controller.add(
+                const UpdateProgress(
+                  stage: UpdateStage.cancelled,
+                  progress: 0,
+                  message: 'Download cancelled.',
+                ),
+              );
               return;
             }
 
             await patchPartFile.rename(patchFile.path);
 
-            controller.add(const UpdateProgress(
-              stage: UpdateStage.applyingPatch,
-              progress: -1,
-              message: 'Applying binary patch to installed APK...',
-            ));
+            controller.add(
+              const UpdateProgress(
+                stage: UpdateStage.applyingPatch,
+                progress: -1,
+                message: 'Applying binary patch to installed APK...',
+              ),
+            );
 
             final sourcePath = info.sourceApkPath!;
             final patchPath = patchFile.path;
@@ -545,11 +601,13 @@ class UpdateService {
               File(outPath).writeAsBytesSync(newBytes, flush: true);
             });
 
-            controller.add(const UpdateProgress(
-              stage: UpdateStage.verifying,
-              progress: -1,
-              message: 'Verifying reconstructed APK checksum...',
-            ));
+            controller.add(
+              const UpdateProgress(
+                stage: UpdateStage.verifying,
+                progress: -1,
+                message: 'Verifying reconstructed APK checksum...',
+              ),
+            );
 
             final actualSha = await computeFileSha256(outputApkFile.path);
             if (actualSha != null &&
@@ -565,11 +623,13 @@ class UpdateService {
             }
           } catch (e) {
             if (cancelToken?.isCancelled == true) {
-              controller.add(const UpdateProgress(
-                stage: UpdateStage.cancelled,
-                progress: 0,
-                message: 'Download cancelled.',
-              ));
+              controller.add(
+                const UpdateProgress(
+                  stage: UpdateStage.cancelled,
+                  progress: 0,
+                  message: 'Download cancelled.',
+                ),
+              );
               return;
             }
             // Any patch error -> fallback cleanly to full split APK
@@ -584,16 +644,19 @@ class UpdateService {
         // --- PATH B: FULL SPLIT APK DOWNLOAD (or automatic fallback) ---
         if (!apkReady) {
           if (info.downloadUrl.isEmpty) {
-            controller.add(const UpdateProgress(
-              stage: UpdateStage.error,
-              progress: 0,
-              message: 'No download URL available for this update.',
-            ));
+            controller.add(
+              const UpdateProgress(
+                stage: UpdateStage.error,
+                progress: 0,
+                message: 'No download URL available for this update.',
+              ),
+            );
             return;
           }
 
-          final abiSuffix =
-              info.selectedAbi.isNotEmpty ? ' (${info.selectedAbi})' : '';
+          final abiSuffix = info.selectedAbi.isNotEmpty
+              ? ' (${info.selectedAbi})'
+              : '';
           await _downloadFile(
             url: info.downloadUrl,
             destination: partApkFile,
@@ -604,90 +667,108 @@ class UpdateService {
               final sizeLabel = total > 0
                   ? '${UpdateInfo.formatBytes(received)} / ${UpdateInfo.formatBytes(total)}'
                   : UpdateInfo.formatBytes(received);
-              controller.add(UpdateProgress(
-                stage: UpdateStage.downloadingFull,
-                progress: fraction,
-                message: 'Downloading APK$abiSuffix: $pct% ($sizeLabel)',
-                receivedBytes: received,
-                totalBytes: total,
-                bytesPerSecond: speed,
-              ));
+              controller.add(
+                UpdateProgress(
+                  stage: UpdateStage.downloadingFull,
+                  progress: fraction,
+                  message: 'Downloading APK$abiSuffix: $pct% ($sizeLabel)',
+                  receivedBytes: received,
+                  totalBytes: total,
+                  bytesPerSecond: speed,
+                ),
+              );
             },
           );
 
           if (cancelToken?.isCancelled == true) {
-            controller.add(const UpdateProgress(
-              stage: UpdateStage.cancelled,
-              progress: 0,
-              message: 'Download cancelled.',
-            ));
+            controller.add(
+              const UpdateProgress(
+                stage: UpdateStage.cancelled,
+                progress: 0,
+                message: 'Download cancelled.',
+              ),
+            );
             return;
           }
 
           await partApkFile.rename(outputApkFile.path);
 
           if (info.fullApkSha256 != null && info.fullApkSha256!.isNotEmpty) {
-            controller.add(const UpdateProgress(
-              stage: UpdateStage.verifying,
-              progress: -1,
-              message: 'Verifying APK checksum...',
-            ));
+            controller.add(
+              const UpdateProgress(
+                stage: UpdateStage.verifying,
+                progress: -1,
+                message: 'Verifying APK checksum...',
+              ),
+            );
             final actualSha = await computeFileSha256(outputApkFile.path);
             if (actualSha != null &&
                 actualSha.toLowerCase() != info.fullApkSha256!.toLowerCase()) {
               deleteIfExists(outputApkFile);
-              controller.add(const UpdateProgress(
-                stage: UpdateStage.error,
-                progress: 0,
-                message: 'Downloaded APK checksum verification failed.',
-              ));
+              controller.add(
+                const UpdateProgress(
+                  stage: UpdateStage.error,
+                  progress: 0,
+                  message: 'Downloaded APK checksum verification failed.',
+                ),
+              );
               return;
             }
           }
         }
 
         // --- APK VERIFIED & READY ---
-        controller.add(UpdateProgress(
-          stage: UpdateStage.readyToInstall,
-          progress: 1.0,
-          message: 'Update verified and ready to install.',
-          readyApkPath: outputApkFile.path,
-        ));
+        controller.add(
+          UpdateProgress(
+            stage: UpdateStage.readyToInstall,
+            progress: 1.0,
+            message: 'Update verified and ready to install.',
+            readyApkPath: outputApkFile.path,
+          ),
+        );
 
         if (!autoInstall) return;
 
         // --- LAUNCH ANDROID PACKAGE INSTALLER SESSION ---
-        controller.add(UpdateProgress(
-          stage: UpdateStage.installing,
-          progress: -1,
-          message: 'Preparing Android installer...',
-          readyApkPath: outputApkFile.path,
-        ));
+        controller.add(
+          UpdateProgress(
+            stage: UpdateStage.installing,
+            progress: -1,
+            message: 'Preparing Android installer...',
+            readyApkPath: outputApkFile.path,
+          ),
+        );
 
         final installResult = await installLocalApk(outputApkFile.path);
         if (installResult == 'PERMISSION_REQUIRED') {
-          controller.add(UpdateProgress(
-            stage: UpdateStage.permissionRequired,
-            progress: 1.0,
-            message:
-                'Enable "Allow from this source" in Android Settings, then return here to install.',
-            readyApkPath: outputApkFile.path,
-          ));
+          controller.add(
+            UpdateProgress(
+              stage: UpdateStage.permissionRequired,
+              progress: 1.0,
+              message:
+                  'Enable "Allow from this source" in Android Settings, then return here to install.',
+              readyApkPath: outputApkFile.path,
+            ),
+          );
         }
       } catch (e) {
         if (cancelToken?.isCancelled == true) {
-          controller.add(const UpdateProgress(
-            stage: UpdateStage.cancelled,
-            progress: 0,
-            message: 'Download cancelled.',
-          ));
+          controller.add(
+            const UpdateProgress(
+              stage: UpdateStage.cancelled,
+              progress: 0,
+              message: 'Download cancelled.',
+            ),
+          );
           return;
         }
-        controller.add(UpdateProgress(
-          stage: UpdateStage.error,
-          progress: 0,
-          message: 'Update failed: $e',
-        ));
+        controller.add(
+          UpdateProgress(
+            stage: UpdateStage.error,
+            progress: 0,
+            message: 'Update failed: $e',
+          ),
+        );
       } finally {
         deleteIfExists(partApkFile);
         deleteIfExists(patchPartFile);
@@ -719,7 +800,8 @@ class UpdateService {
       int received,
       int total,
       double bytesPerSecond,
-    ) onProgress,
+    )
+    onProgress,
   }) async {
     final client = HttpClient();
     client.connectionTimeout = const Duration(seconds: 20);
@@ -727,10 +809,13 @@ class UpdateService {
     try {
       final request = await client.getUrl(Uri.parse(url));
       request.headers.set('User-Agent', 'LedgerApp');
-      final response =
-          await request.close().timeout(const Duration(seconds: 30));
+      final response = await request.close().timeout(
+        const Duration(seconds: 30),
+      );
       if (response.statusCode != 200) {
-        throw HttpException('HTTP ${response.statusCode} while downloading $url');
+        throw HttpException(
+          'HTTP ${response.statusCode} while downloading $url',
+        );
       }
 
       final totalBytes = response.contentLength > 0
@@ -811,10 +896,14 @@ class UpdateService {
       );
       final request = await client.getUrl(fetchUri);
       request.headers.set('User-Agent', 'LedgerApp');
-      request.headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+      request.headers.set(
+        'Cache-Control',
+        'no-cache, no-store, must-revalidate',
+      );
       request.headers.set('Pragma', 'no-cache');
-      final response =
-          await request.close().timeout(const Duration(seconds: 10));
+      final response = await request.close().timeout(
+        const Duration(seconds: 10),
+      );
       if (response.statusCode == 200) {
         final content = await response.transform(utf8.decoder).join();
         return jsonDecode(content) as Map<String, dynamic>;

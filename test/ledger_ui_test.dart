@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_app/models/friend.dart';
 import 'package:ledger_app/screens/friend_details_screen.dart';
 import 'package:ledger_app/screens/home_screen.dart';
-import 'package:ledger_app/screens/updates_screen.dart';
+import 'package:ledger_app/screens/settings_screen.dart';
 import 'package:ledger_app/services/storage_service.dart';
 import 'package:ledger_app/services/update_service.dart';
 import 'package:ledger_app/theme/ledger_theme.dart';
@@ -21,6 +21,22 @@ class _FailingUpdateService extends UpdateService {
 
   @override
   Future<UpdateInfo> checkForUpdate() async => throw error;
+}
+
+class _StubVersionUpdateService extends UpdateService {
+  final String? availableVersion;
+  int checkCalls = 0;
+
+  _StubVersionUpdateService(this.availableVersion);
+
+  @override
+  Future<String> getPrimaryAbi() async => 'arm64-v8a';
+
+  @override
+  Future<String?> checkForAvailableVersion() async {
+    checkCalls++;
+    return availableVersion;
+  }
 }
 
 void main() {
@@ -364,4 +380,267 @@ void main() {
       expect(find.textContaining('Network unreachable'), findsOneWidget);
     });
   }
+
+  group('Archive badge and opt-in update notifications', () {
+    test(
+      'SettingsStorage persists autoCheckUpdates and availableUpdateVersion',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp(
+          'ledger_update_prefs_',
+        );
+        addTearDown(() {
+          if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+        });
+
+        final storage = SettingsStorage(directoryProvider: () async => tempDir);
+        expect(await storage.readAutoCheckUpdates(), isFalse);
+        expect(await storage.readAvailableUpdateVersion(), isNull);
+
+        await storage.writeAutoCheckUpdates(true);
+        await storage.writeAvailableUpdateVersion('1.6.0');
+        expect(await storage.readAutoCheckUpdates(), isTrue);
+        expect(await storage.readAvailableUpdateVersion(), '1.6.0');
+
+        await storage.writeAvailableUpdateVersion(null);
+        expect(await storage.readAvailableUpdateVersion(), isNull);
+      },
+    );
+
+    for (final isDark in [true, false]) {
+      final mode = isDark ? 'dark' : 'light';
+
+      testWidgets('LedgerHome uses neutral archive badge ($mode)', (
+        WidgetTester tester,
+      ) async {
+        final colors = LedgerTheme.fallbackFor(isDark: isDark);
+        final archivedFriend = Friend(id: 'arch_badge_1', name: 'Settled');
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: isDark ? LedgerTheme.dark() : LedgerTheme.light(),
+            home: LedgerHome(
+              isDark: isDark,
+              onThemeChanged: (_) {},
+              initialFriends: [archivedFriend],
+              initialAutoArchive: true,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final badge = tester.widget<Badge>(
+          find.byKey(const Key('home_archive_badge')),
+        );
+        expect(badge.isLabelVisible, isTrue);
+        expect(badge.backgroundColor, colors.surfaceSubtle);
+        expect(badge.backgroundColor, isNot(LedgerColors.nothingRed));
+      });
+
+      testWidgets(
+        'SettingsPage toggles auto-check and shows update badge ($mode)',
+        (WidgetTester tester) async {
+          const packageInfoChannel = MethodChannel(
+            'dev.fluttercommunity.plus/package_info',
+          );
+          const updaterChannel = MethodChannel('com.koumori.ledger/updater');
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(packageInfoChannel, (call) async {
+                if (call.method == 'getAll') {
+                  return <String, dynamic>{
+                    'appName': 'Ledger',
+                    'packageName': 'com.koumori.ledger',
+                    'version': '1.5.3',
+                    'buildNumber': '1017',
+                    'buildSignature': '',
+                    'installerStore': null,
+                  };
+                }
+                return null;
+              });
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(updaterChannel, (call) async {
+                if (call.method == 'getDeviceAbi') return 'arm64-v8a';
+                return null;
+              });
+
+          final tempDir = (await tester.runAsync(
+            () => Directory.systemTemp.createTemp('ledger_settings_badge_'),
+          ))!;
+          addTearDown(() {
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+                .setMockMethodCallHandler(packageInfoChannel, null);
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+                .setMockMethodCallHandler(updaterChannel, null);
+            try {
+              if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+            } catch (_) {}
+          });
+
+          final settingsStorage = SettingsStorage(
+            directoryProvider: () async => tempDir,
+          );
+          final fakeService = _StubVersionUpdateService('1.6.0');
+
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: isDark ? LedgerTheme.dark() : LedgerTheme.light(),
+              home: SettingsPage(
+                storage: FriendStorage(),
+                isDark: isDark,
+                onThemeChanged: (_) {},
+                settingsStorage: settingsStorage,
+                updateService: fakeService,
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(fakeService.checkCalls, 0);
+          expect(find.byKey(const Key('settings_update_badge')), findsNothing);
+
+          await tester.tap(
+            find.byKey(const Key('settings_auto_check_updates_switch')),
+          );
+          for (int i = 0; i < 20; i++) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 20)),
+            );
+            await tester.pump(const Duration(milliseconds: 30));
+            if (find
+                .byKey(const Key('settings_update_badge'))
+                .evaluate()
+                .isNotEmpty) {
+              break;
+            }
+          }
+
+          expect(fakeService.checkCalls, 1);
+          expect(
+            find.byKey(const Key('settings_update_badge')),
+            findsOneWidget,
+          );
+          expect(find.text('v1.6.0'), findsOneWidget);
+
+          await tester.tap(
+            find.byKey(const Key('settings_auto_check_updates_switch')),
+          );
+          await tester.pumpAndSettle();
+          expect(find.byKey(const Key('settings_update_badge')), findsNothing);
+          bool persisted = true;
+          for (int i = 0; i < 20; i++) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 20)),
+            );
+            persisted =
+                (await tester.runAsync(
+                  () => settingsStorage.readAutoCheckUpdates(),
+                )) ??
+                true;
+            if (!persisted) break;
+          }
+          expect(persisted, isFalse);
+        },
+      );
+    }
+
+    testWidgets(
+      'LedgerHome shows settings update dot only when auto-check finds an update',
+      (WidgetTester tester) async {
+        const packageInfoChannel = MethodChannel(
+          'dev.fluttercommunity.plus/package_info',
+        );
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(packageInfoChannel, (call) async {
+              if (call.method == 'getAll') {
+                return <String, dynamic>{
+                  'appName': 'Ledger',
+                  'packageName': 'com.koumori.ledger',
+                  'version': '1.5.3',
+                  'buildNumber': '1017',
+                  'buildSignature': '',
+                  'installerStore': null,
+                };
+              }
+              return null;
+            });
+
+        final tempDir = (await tester.runAsync(
+          () => Directory.systemTemp.createTemp('ledger_home_badge_'),
+        ))!;
+        addTearDown(() {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(packageInfoChannel, null);
+          try {
+            if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+          } catch (_) {}
+        });
+
+        final settingsStorage = SettingsStorage(
+          directoryProvider: () async => tempDir,
+        );
+        final fakeService = _StubVersionUpdateService('1.6.0');
+
+        // Disabled by default -> no check, no dot
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: LedgerTheme.dark(),
+            home: LedgerHome(
+              isDark: true,
+              onThemeChanged: (_) {},
+              initialFriends: const [],
+              settingsStorage: settingsStorage,
+              updateService: fakeService,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(fakeService.checkCalls, 0);
+        expect(
+          tester
+              .widget<Badge>(
+                find.byKey(const Key('home_settings_update_badge')),
+              )
+              .isLabelVisible,
+          isFalse,
+        );
+
+        // Enable auto-check -> shows notification dot
+        await tester.runAsync(
+          () => settingsStorage.writeAutoCheckUpdates(true),
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            key: UniqueKey(),
+            theme: LedgerTheme.dark(),
+            home: LedgerHome(
+              isDark: true,
+              onThemeChanged: (_) {},
+              initialFriends: const [],
+              settingsStorage: settingsStorage,
+              updateService: fakeService,
+            ),
+          ),
+        );
+        for (int i = 0; i < 20; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump(const Duration(milliseconds: 30));
+          final badge = tester.widget<Badge>(
+            find.byKey(const Key('home_settings_update_badge')),
+          );
+          if (badge.isLabelVisible) break;
+        }
+        expect(fakeService.checkCalls, 1);
+        expect(
+          tester
+              .widget<Badge>(
+                find.byKey(const Key('home_settings_update_badge')),
+              )
+              .isLabelVisible,
+          isTrue,
+        );
+      },
+    );
+  });
 }
