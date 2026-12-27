@@ -55,30 +55,52 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
   }
 
   // --- CALCULATOR LOGIC ---
+  static const int _maxCalcInputLength = 12;
+
+  bool get _isPendingDivideByZero {
+    if (!_hasAccumulated || _pendingOperator != '÷') return false;
+    final inputVal = double.tryParse(_currentInput);
+    return inputVal != null && inputVal == 0;
+  }
+
+  void _showDivideByZeroSnackBar() {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text("Cannot divide by zero."),
+        backgroundColor: Color(0xFFD71921),
+      ),
+    );
+  }
+
   double get _liveTotal {
     final inputVal = double.tryParse(_currentInput);
     if (!_hasAccumulated) {
-      return inputVal ?? 0.0;
+      final val = inputVal ?? 0.0;
+      return val.isFinite ? val : 0.0;
     }
     if (inputVal == null) {
-      return _accumulatedTotal;
+      return _accumulatedTotal.isFinite ? _accumulatedTotal : 0.0;
     }
+    final double result;
     switch (_pendingOperator) {
       case '+':
-        return _accumulatedTotal + inputVal;
+        result = _accumulatedTotal + inputVal;
       case '-':
-        return _accumulatedTotal - inputVal;
+        result = _accumulatedTotal - inputVal;
       case '×':
-        return _accumulatedTotal * inputVal;
+        result = _accumulatedTotal * inputVal;
       case '÷':
-        return inputVal == 0 ? _accumulatedTotal : _accumulatedTotal / inputVal;
+        result = inputVal == 0 ? _accumulatedTotal : _accumulatedTotal / inputVal;
       default:
-        return _accumulatedTotal;
+        result = _accumulatedTotal;
     }
+    return result.isFinite ? result : _accumulatedTotal;
   }
 
   String _formatCalcNumber(double val) {
-    if (val == val.roundToDouble()) {
+    if (!val.isFinite) return '0';
+    if (val.abs() < 1e15 && val == val.roundToDouble()) {
       return val.toInt().toString();
     }
     return val.toStringAsFixed(2);
@@ -119,6 +141,10 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
 
       const operators = ['+', '-', '×', '÷'];
       if (operators.contains(key)) {
+        if (_isPendingDivideByZero) {
+          _showDivideByZeroSnackBar();
+          return;
+        }
         if (!_hasAccumulated && _currentInput.isEmpty) {
           if (key == '-') {
             _currentInput = '-';
@@ -141,6 +167,7 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
 
       if (key == '.') {
         if (_currentInput.contains('.')) return;
+        if (_currentInput.length >= _maxCalcInputLength) return;
         if (_currentInput.isEmpty || _currentInput == '-') {
           _currentInput += '0.';
         } else {
@@ -149,7 +176,8 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
         return;
       }
 
-      // Digit 0-9
+      // Digit 0-9 (capped to avoid double overflow)
+      if (_currentInput.length >= _maxCalcInputLength) return;
       if (_currentInput == '0') {
         _currentInput = key;
       } else {
@@ -159,8 +187,12 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
   }
 
   void _validateCalculatorAmount() {
+    if (_isPendingDivideByZero) {
+      _showDivideByZeroSnackBar();
+      return;
+    }
     final result = _liveTotal;
-    if (result == 0) {
+    if (!result.isFinite || result == 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text("Calculate a non-zero amount first."),
@@ -477,124 +509,20 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
   }
 
   void _editTransactionDialog(Transaction tx) {
-    final amtController =
-        TextEditingController(text: tx.amount.abs().toStringAsFixed(2));
-    final reasonController = TextEditingController(text: tx.reason);
-    bool isGiving = tx.amount < 0;
-
     showDialog(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          final activeColor =
-              isGiving ? const Color(0xFFD71921) : Colors.green;
-
-          return AlertDialog(
-            backgroundColor:
-                widget.isDark ? const Color(0xFF111111) : Colors.white,
-            title: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  "EDIT ENTRY",
-                  style: TextStyle(
-                    color: widget.isDark ? Colors.white : Colors.black,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                if (tx.isEdited)
-                  TextButton.icon(
-                    style: TextButton.styleFrom(
-                      padding: EdgeInsets.zero,
-                      minimumSize: const Size(40, 24),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    icon:
-                        const Icon(Icons.history, size: 14, color: Colors.grey),
-                    label: Text(
-                      "HISTORY (${tx.editHistory.length})",
-                      style: const TextStyle(fontSize: 11, color: Colors.grey),
-                    ),
-                    onPressed: () {
-                      _showCorrectionHistoryDialog(tx);
-                    },
-                  ),
-              ],
-            ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: amtController,
-                  decoration: const InputDecoration(labelText: "AMOUNT"),
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  autofocus: true,
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: reasonController,
-                  decoration: const InputDecoration(labelText: "REASON"),
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Text("Lent",
-                        style: TextStyle(color: Colors.grey, fontSize: 13)),
-                    const SizedBox(width: 8),
-                    Switch(
-                      activeThumbColor: const Color(0xFFD71921),
-                      inactiveThumbColor: Colors.green,
-                      activeTrackColor:
-                          const Color(0xFFD71921).withValues(alpha: 0.4),
-                      inactiveTrackColor: Colors.green.withValues(alpha: 0.4),
-                      value: isGiving,
-                      onChanged: (val) {
-                        setDialogState(() => isGiving = val);
-                      },
-                    ),
-                    const SizedBox(width: 8),
-                    const Text("Borrowed",
-                        style: TextStyle(color: Colors.grey, fontSize: 13)),
-                  ],
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                child:
-                    const Text("CANCEL", style: TextStyle(color: Colors.grey)),
-                onPressed: () => Navigator.pop(ctx),
-              ),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: activeColor,
-                ),
-                child:
-                    const Text("SAVE", style: TextStyle(color: Colors.white)),
-                onPressed: () {
-                  final rawAmt = amtController.text.trim();
-                  final parsed = double.tryParse(rawAmt);
-                  if (parsed == null || parsed <= 0) return;
-
-                  final newReason = reasonController.text.trim();
-                  final newAmt = isGiving ? -parsed.abs() : parsed.abs();
-
-                  setState(() {
-                    widget.friend.correctTransaction(
-                      tx,
-                      newAmt,
-                      newReason.isEmpty ? "Payment" : newReason,
-                    );
-                  });
-
-                  widget.onSave();
-                  Navigator.pop(ctx);
-                },
-              ),
-            ],
-          );
+      builder: (ctx) => _EditTransactionModal(
+        transaction: tx,
+        isDark: widget.isDark,
+        onShowHistory: () => _showCorrectionHistoryDialog(tx),
+        onSave: (double newAmt, String newReason) {
+          if ((newAmt - tx.amount).abs() < 0.005 && newReason == tx.reason) {
+            return;
+          }
+          setState(() {
+            widget.friend.correctTransaction(tx, newAmt, newReason);
+          });
+          widget.onSave();
         },
       ),
     );
@@ -1063,6 +991,7 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
       appBar: AppBar(
         title: Text(
           widget.friend.name.toUpperCase(),
+          overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontWeight: FontWeight.bold, letterSpacing: 1.5),
         ),
         actions: [
@@ -1071,7 +1000,7 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
             tooltip: "Share PDF",
             onPressed: _sharePdfStatement,
           ),
-          if (widget.friend.amountOwed.abs() > 0.01)
+          if (!widget.friend.hasZeroBalance)
             IconButton(
               icon: const Icon(Icons.handshake),
               color: Colors.green,
@@ -1230,6 +1159,160 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
               child: const Icon(Icons.add_card),
             )
           : null,
+    );
+  }
+}
+
+class _EditTransactionModal extends StatefulWidget {
+  final Transaction transaction;
+  final bool isDark;
+  final VoidCallback onShowHistory;
+  final void Function(double newAmount, String newReason) onSave;
+
+  const _EditTransactionModal({
+    required this.transaction,
+    required this.isDark,
+    required this.onShowHistory,
+    required this.onSave,
+  });
+
+  @override
+  State<_EditTransactionModal> createState() => _EditTransactionModalState();
+}
+
+class _EditTransactionModalState extends State<_EditTransactionModal> {
+  late final TextEditingController _amtController;
+  late final TextEditingController _reasonController;
+  late bool _isGiving;
+  String? _amountError;
+
+  @override
+  void initState() {
+    super.initState();
+    _amtController = TextEditingController(
+      text: widget.transaction.amount.abs().toStringAsFixed(2),
+    );
+    _reasonController = TextEditingController(text: widget.transaction.reason);
+    _isGiving = widget.transaction.amount < 0;
+  }
+
+  @override
+  void dispose() {
+    _amtController.dispose();
+    _reasonController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final activeColor = _isGiving ? const Color(0xFFD71921) : Colors.green;
+    final tx = widget.transaction;
+
+    return AlertDialog(
+      backgroundColor: widget.isDark ? const Color(0xFF111111) : Colors.white,
+      title: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            "EDIT ENTRY",
+            style: TextStyle(
+              color: widget.isDark ? Colors.white : Colors.black,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          if (tx.isEdited)
+            TextButton.icon(
+              style: TextButton.styleFrom(
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(40, 24),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              icon: const Icon(Icons.history, size: 14, color: Colors.grey),
+              label: Text(
+                "HISTORY (${tx.editHistory.length})",
+                style: const TextStyle(fontSize: 11, color: Colors.grey),
+              ),
+              onPressed: widget.onShowHistory,
+            ),
+        ],
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _amtController,
+            decoration: InputDecoration(
+              labelText: "AMOUNT",
+              errorText: _amountError,
+              errorStyle: const TextStyle(
+                color: Color(0xFFD71921),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            autofocus: true,
+            onChanged: (_) {
+              if (_amountError != null) {
+                setState(() => _amountError = null);
+              }
+            },
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _reasonController,
+            decoration: const InputDecoration(labelText: "REASON"),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Text(
+                "Lent",
+                style: TextStyle(color: Colors.grey, fontSize: 13),
+              ),
+              const SizedBox(width: 8),
+              Switch(
+                activeThumbColor: const Color(0xFFD71921),
+                inactiveThumbColor: Colors.green,
+                activeTrackColor: const Color(0xFFD71921).withValues(alpha: 0.4),
+                inactiveTrackColor: Colors.green.withValues(alpha: 0.4),
+                value: _isGiving,
+                onChanged: (val) => setState(() => _isGiving = val),
+              ),
+              const SizedBox(width: 8),
+              const Text(
+                "Borrowed",
+                style: TextStyle(color: Colors.grey, fontSize: 13),
+              ),
+            ],
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          child: const Text("CANCEL", style: TextStyle(color: Colors.grey)),
+          onPressed: () => Navigator.pop(context),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(backgroundColor: activeColor),
+          child: const Text("SAVE", style: TextStyle(color: Colors.white)),
+          onPressed: () {
+            final parsed = double.tryParse(_amtController.text.trim());
+            if (parsed == null || parsed <= 0) {
+              setState(
+                () => _amountError =
+                    "Please enter a valid amount greater than 0.",
+              );
+              return;
+            }
+            final newReason = _reasonController.text.trim();
+            final resolvedReason = newReason.isEmpty ? "Payment" : newReason;
+            final newAmt = _isGiving ? -parsed.abs() : parsed.abs();
+            widget.onSave(newAmt, resolvedReason);
+            Navigator.pop(context);
+          },
+        ),
+      ],
     );
   }
 }

@@ -213,8 +213,14 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
               .contains(_searchQuery.trim().toLowerCase())) {
         return false;
       }
-      if (_filterMode == 'They Owe Me' && friend.amountOwed <= 0) return false;
-      if (_filterMode == 'I Owe' && friend.amountOwed >= 0) return false;
+      if (_filterMode == 'They Owe Me' &&
+          (friend.hasZeroBalance || friend.amountOwed < 0)) {
+        return false;
+      }
+      if (_filterMode == 'I Owe' &&
+          (friend.hasZeroBalance || friend.amountOwed > 0)) {
+        return false;
+      }
       return true;
     }).toList();
 
@@ -229,7 +235,9 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
         if (friend.transactions.isEmpty) {
           return DateTime.fromMillisecondsSinceEpoch(0);
         }
-        return friend.transactions.last.date;
+        return friend.transactions
+            .map((t) => t.date)
+            .reduce((a, b) => a.isAfter(b) ? a : b);
       }
 
       filtered.sort((a, b) => lastDate(b).compareTo(lastDate(a)));
