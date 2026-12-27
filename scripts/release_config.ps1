@@ -350,6 +350,8 @@ function Get-ReleaseConfig {
     $readmeTemplateVal = Get-ConfigValue -EnvMap $envMap -Key "README_TEMPLATE_PATH" -Default "scripts\templates\README.md"
     $licenseTemplateVal = Get-ConfigValue -EnvMap $envMap -Key "LICENSE_TEMPLATE_PATH" -Default "scripts\templates\LICENSE"
     $releaseNotesFileVal = Get-ConfigValue -EnvMap $envMap -Key "RELEASE_NOTES_FILE" -Default ""
+    $dartDefinesFileVal = Get-ConfigValue -EnvMap $envMap -Key "DART_DEFINES_FILE" -Default "scripts\local_defines.json"
+    $snapshotRestoreEmail = Get-ConfigValue -EnvMap $envMap -Key "SNAPSHOT_RESTORE_EMAIL" -Default ""
     $releaseCacheVal = Get-ConfigValue -EnvMap $envMap -Key "RELEASE_CACHE_DIR" -Default ".release_cache"
     $publishGhRaw = (Get-ConfigValue -EnvMap $envMap -Key "PUBLISH_GITHUB_RELEASE" -Default "true").ToLower()
 
@@ -378,12 +380,14 @@ function Get-ReleaseConfig {
         ReadmeTemplatePath               = Resolve-ConfigPath -BaseDir $sourceDir -PathValue $readmeTemplateVal
         LicenseTemplatePath              = Resolve-ConfigPath -BaseDir $sourceDir -PathValue $licenseTemplateVal
         ReleaseNotesFilePath             = Resolve-ConfigPath -BaseDir $sourceDir -PathValue $releaseNotesFileVal
+        DartDefinesFilePath              = Resolve-ConfigPath -BaseDir $sourceDir -PathValue $dartDefinesFileVal
+        SnapshotRestoreEmail             = $snapshotRestoreEmail
         ApkNameTemplate                  = Get-ConfigValue -EnvMap $envMap -Key "APK_NAME_TEMPLATE" -Default "ledger-v{{VERSION}}.apk"
         DownloadBaseUrl                  = $downloadBaseUrl
         DefaultReleaseNotesTemplate      = Get-ConfigValue -EnvMap $envMap -Key "DEFAULT_RELEASE_NOTES" -Default "Ledger v{{VERSION}} - Fast & offline debt tracker with Nothing theme, JSON backup/restore, and in-app updates."
         CopyrightHolder                  = Get-ConfigValue -EnvMap $envMap -Key "COPYRIGHT_HOLDER" -Default "K0UM0RI"
         CopyrightYear                    = Get-ConfigValue -EnvMap $envMap -Key "COPYRIGHT_YEAR" -Default ([DateTime]::Now.Year.ToString())
-        SecurityForbiddenFiles           = Split-ConfigList (Get-ConfigValue -EnvMap $envMap -Key "SECURITY_FORBIDDEN_FILES" -Default "*.jks,*.keystore,key.properties,local.properties,.env")
+        SecurityForbiddenFiles           = Split-ConfigList (Get-ConfigValue -EnvMap $envMap -Key "SECURITY_FORBIDDEN_FILES" -Default "*.jks,*.keystore,key.properties,local.properties,.env,local_defines.json")
         ReleaseBranch                    = Get-ConfigValue -EnvMap $envMap -Key "RELEASE_BRANCH" -Default "main"
         PipelineReleaseCommitMsgTemplate = $pipelineReleaseMsg
     }

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import '../config/app_config.dart';
 import '../services/drive_sync_service.dart';
 import '../services/storage_service.dart';
 import '../services/update_service.dart';
@@ -12,6 +13,7 @@ class SettingsPage extends StatefulWidget {
   final bool isDark;
   final Function(bool) onThemeChanged;
   final DriveSyncService? syncService;
+  final String? snapshotRestoreEmail;
 
   const SettingsPage({
     super.key,
@@ -19,6 +21,7 @@ class SettingsPage extends StatefulWidget {
     required this.isDark,
     required this.onThemeChanged,
     this.syncService,
+    this.snapshotRestoreEmail,
   });
 
   @override
@@ -411,7 +414,10 @@ class _SettingsPageState extends State<SettingsPage> {
               );
             },
           ),
-        if (const String.fromEnvironment('SNAPSHOT_RESTORE_EMAIL').isNotEmpty && syncService.connectedEmail?.toLowerCase() == const String.fromEnvironment('SNAPSHOT_RESTORE_EMAIL').toLowerCase())
+        if (AppConfig.canRestoreCloudSnapshots(
+          syncService.connectedEmail,
+          overrideAllowedEmail: widget.snapshotRestoreEmail,
+        ))
           ListTile(
             key: const Key('settings_drive_snapshots_tile'),
             leading: Icon(

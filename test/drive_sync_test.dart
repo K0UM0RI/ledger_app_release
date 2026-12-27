@@ -866,7 +866,7 @@ void main() {
     }
 
     testWidgets(
-        'SettingsPage shows Restore Cloud Snapshot only for snapshot-admin@example.com',
+        'SettingsPage shows Restore Cloud Snapshot only for configured snapshotRestoreEmail',
         (WidgetTester tester) async {
       final h = (await tester.runAsync(() => _createTestHarness()))!;
       h.auth.email = 'snapshot-admin@example.com';
@@ -888,6 +888,7 @@ void main() {
             isDark: true,
             onThemeChanged: (_) {},
             syncService: h.service,
+            snapshotRestoreEmail: 'snapshot-admin@example.com',
           ),
         ),
       );
@@ -895,6 +896,22 @@ void main() {
 
       expect(find.text('snapshot-admin@example.com'), findsOneWidget);
       expect(find.text('Restore Cloud Snapshot'), findsOneWidget);
+
+      // Hidden when allowed email is empty or differs.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.dark(),
+          home: SettingsPage(
+            storage: h.friendStorage,
+            isDark: true,
+            onThemeChanged: (_) {},
+            syncService: h.service,
+            snapshotRestoreEmail: '',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Restore Cloud Snapshot'), findsNothing);
     });
   });
 }

@@ -435,8 +435,15 @@ $PipelineWorkerScript = {
         $gradleTasks = 0
         $lastTask = ""
 
+        $buildArgs = @("build", "apk", "--release", "--split-per-abi", "-v")
+        if (-not [string]::IsNullOrWhiteSpace($Config.DartDefinesFilePath) -and (Test-Path $Config.DartDefinesFilePath)) {
+            $buildArgs += "--dart-define-from-file=$($Config.DartDefinesFilePath)"
+        } elseif (-not [string]::IsNullOrWhiteSpace($Config.SnapshotRestoreEmail)) {
+            $buildArgs += "--dart-define=SNAPSHOT_RESTORE_EMAIL=$($Config.SnapshotRestoreEmail)"
+        }
+
         $ErrorActionPreference = "Continue"
-        & $flutterBin build apk --release --split-per-abi -v 2>&1 | ForEach-Object {
+        & $flutterBin @buildArgs 2>&1 | ForEach-Object {
             $line = "$_"
             $clean = $line -replace '^\[\s*(\+\d+\s*ms|\s*)\]\s*', ''
 
@@ -627,6 +634,7 @@ $PipelineWorkerScript = {
             '(^|/)local\.properties$',
             '(^|/)\.env$',
             '(^|/)scripts/\.env$',
+            '(^|/)local_defines\.json$',
             '^(AGENTS|CODE_ANALYSIS|VS_CODE_GUIDE)\.md$'
         )
         $contentScanExcludes = @(

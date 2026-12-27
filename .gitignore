@@ -53,6 +53,7 @@ android/.kotlin/
 
 # Local release script environment config & APK delta cache
 scripts/.env
+scripts/local_defines.json
 /.release_cache/
 
 # Local-only developer & AI agent docs
