@@ -1,49 +1,49 @@
 {
-    "version":  "1.5.2",
-    "buildNumber":  1016,
-    "downloadUrl":  "https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.2/ledger-v1.5.2-arm64-v8a.apk",
-    "releaseNotes":  "Redesigned in-app Updates screen with wavy progress indicator, bento update cards, pull-to-refresh, cancelable delta/full downloads, and Android 12+ PackageInstaller sessions; fixed edit dialog validation, calculator overflow/divide-by-zero, chronological PDF balances, serialized storage writes, and removed unused dependencies.",
+    "version":  "1.5.3",
+    "buildNumber":  1017,
+    "downloadUrl":  "https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.3/ledger-v1.5.3-arm64-v8a.apk",
+    "releaseNotes":  "Cleaner, redesigned Updates screen",
     "apks":  {
                  "arm64-v8a":  {
-                                   "url":  "https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.2/ledger-v1.5.2-arm64-v8a.apk",
-                                   "sha256":  "1e2e7481480ebc9fdbc8683c07f3ffdc1a4f878fd728c6bf84a67395350f3e33",
-                                   "size":  18320454
+                                   "url":  "https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.3/ledger-v1.5.3-arm64-v8a.apk",
+                                   "sha256":  "21ef9ea67b2230fd35285f3a1c62326d7fb80b3e9813064e22fb6afca660bc79",
+                                   "size":  18319138
                                },
                  "armeabi-v7a":  {
-                                     "url":  "https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.2/ledger-v1.5.2-armeabi-v7a.apk",
-                                     "sha256":  "6484405343cfec8e6a1426e9f833f46f81ea06e7d1775da140119116efc6e1ec",
-                                     "size":  15980658
+                                     "url":  "https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.3/ledger-v1.5.3-armeabi-v7a.apk",
+                                     "sha256":  "17822c25510c167e2639bf9362bbe8ff6be69b0e77a007e2dc3a980b3106d178",
+                                     "size":  15979342
                                  },
                  "x86_64":  {
-                                "url":  "https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.2/ledger-v1.5.2-x86_64.apk",
-                                "sha256":  "30c8c070138c6201b912112abc1af7d9e1bfd292b9dae804b0e6cd445a581284",
-                                "size":  19688072
+                                "url":  "https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.3/ledger-v1.5.3-x86_64.apk",
+                                "sha256":  "d354e3b5b2750624ab58be7c2c8b7799f6a8eb8549a6ab9dd9c0f6e3e1844b7f",
+                                "size":  19686756
                             }
              },
     "patches":  [
                     {
                         "abi":  "arm64-v8a",
-                        "fromVersion":  "1.5.1",
-                        "baseSha256":  "3301996c7499c5c69cfc2deb86263a9b514c5fe1cce8775a7814383f45a284e9",
-                        "targetSha256":  "1e2e7481480ebc9fdbc8683c07f3ffdc1a4f878fd728c6bf84a67395350f3e33",
-                        "url":  "https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.2/ledger-patch-v1.5.1-to-v1.5.2-arm64-v8a.ldgpatch",
-                        "size":  2460152
+                        "fromVersion":  "1.5.2",
+                        "baseSha256":  "1e2e7481480ebc9fdbc8683c07f3ffdc1a4f878fd728c6bf84a67395350f3e33",
+                        "targetSha256":  "21ef9ea67b2230fd35285f3a1c62326d7fb80b3e9813064e22fb6afca660bc79",
+                        "url":  "https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.3/ledger-patch-v1.5.2-to-v1.5.3-arm64-v8a.ldgpatch",
+                        "size":  1621122
                     },
                     {
                         "abi":  "armeabi-v7a",
-                        "fromVersion":  "1.5.1",
-                        "baseSha256":  "bfba4e1c8c2266dc6835f796cd8d7c70f963928c0d78ac3ba859e5b63a854818",
-                        "targetSha256":  "6484405343cfec8e6a1426e9f833f46f81ea06e7d1775da140119116efc6e1ec",
-                        "url":  "https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.2/ledger-patch-v1.5.1-to-v1.5.2-armeabi-v7a.ldgpatch",
-                        "size":  2619212
+                        "fromVersion":  "1.5.2",
+                        "baseSha256":  "6484405343cfec8e6a1426e9f833f46f81ea06e7d1775da140119116efc6e1ec",
+                        "targetSha256":  "17822c25510c167e2639bf9362bbe8ff6be69b0e77a007e2dc3a980b3106d178",
+                        "url":  "https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.3/ledger-patch-v1.5.2-to-v1.5.3-armeabi-v7a.ldgpatch",
+                        "size":  1847016
                     },
                     {
                         "abi":  "x86_64",
-                        "fromVersion":  "1.5.1",
-                        "baseSha256":  "d12a7d5508a17a4cf8953e238875d36b910f3e428c397047b8175ed58ccc276d",
-                        "targetSha256":  "30c8c070138c6201b912112abc1af7d9e1bfd292b9dae804b0e6cd445a581284",
-                        "url":  "https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.2/ledger-patch-v1.5.1-to-v1.5.2-x86_64.ldgpatch",
-                        "size":  2454701
+                        "fromVersion":  "1.5.2",
+                        "baseSha256":  "30c8c070138c6201b912112abc1af7d9e1bfd292b9dae804b0e6cd445a581284",
+                        "targetSha256":  "d354e3b5b2750624ab58be7c2c8b7799f6a8eb8549a6ab9dd9c0f6e3e1844b7f",
+                        "url":  "https://github.com/K0UM0RI/ledger_app_release/releases/download/v1.5.3/ledger-patch-v1.5.2-to-v1.5.3-x86_64.ldgpatch",
+                        "size":  1652525
                     }
                 ]
 }
