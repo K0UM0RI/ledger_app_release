@@ -17,6 +17,24 @@ import 'package:ledger_app/services/update_service.dart';
 import 'package:ledger_app/widgets/add_friend_dialog.dart';
 import 'package:ledger_app/widgets/quick_calculator_tab.dart';
 import 'package:ledger_app/widgets/transaction_dialogs.dart';
+import 'package:ledger_app/widgets/update_info_card.dart';
+import 'package:ledger_app/widgets/wavy_progress_indicator.dart';
+
+class _FakeUpdateService extends UpdateService {
+  final String abi;
+  final UpdateInfo info;
+
+  _FakeUpdateService({
+    required this.abi,
+    required this.info,
+  });
+
+  @override
+  Future<String> getPrimaryAbi() async => abi;
+
+  @override
+  Future<UpdateInfo> checkForUpdate() async => info;
+}
 
 void main() {
   group('Friend and Transaction Unit Tests', () {
@@ -1006,6 +1024,216 @@ void main() {
       expect(abiCalls, 1);
       expect(fullInfoCalls, 0);
       expect(find.text('1.5.1 (1015) • arm64-v8a'), findsOneWidget);
+    });
+
+    test('SettingsStorage persists lastUpdateCheckAt round-trip', () async {
+      final tempDir = await Directory.systemTemp.createTemp('ledger_check_');
+      addTearDown(() {
+        try {
+          if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+        } catch (_) {}
+      });
+      final storage = SettingsStorage(directoryProvider: () async => tempDir);
+      expect(await storage.readLastUpdateCheckAt(), isNull);
+      final ts = DateTime.utc(2026, 12, 27, 0, 30);
+      await storage.writeLastUpdateCheckAt(ts);
+      final read = await storage.readLastUpdateCheckAt();
+      expect(read, isNotNull);
+      expect(read!.toUtc(), ts);
+    });
+
+    test('UpdateCancelToken flips cancelled state', () {
+      final token = UpdateCancelToken();
+      expect(token.isCancelled, isFalse);
+      token.cancel();
+      expect(token.isCancelled, isTrue);
+    });
+
+    testWidgets('WavyProgressIndicator renders determinate and indeterminate states', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                WavyProgressIndicator(
+                  value: 0.65,
+                  color: Color(0xFFD71921),
+                  trackColor: Colors.white24,
+                ),
+                WavyProgressIndicator(
+                  value: null,
+                  color: Color(0xFFD71921),
+                  trackColor: Colors.white24,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(WavyProgressIndicator), findsNWidgets(2));
+    });
+
+    for (final isDark in [true, false]) {
+      testWidgets('UpdateInfoCard renders version, delta badge, and details (${isDark ? 'dark' : 'light'})', (WidgetTester tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: isDark ? ThemeData.dark() : ThemeData.light(),
+            home: Scaffold(
+              body: UpdateInfoCard(
+                isDark: isDark,
+                versionLabel: 'New version',
+                versionValue: 'v1.5.1 → v1.5.2',
+                badgeText: 'Delta −90%',
+                badgeColor: Colors.green,
+                details: const [
+                  UpdateDetailTileData(
+                    label: 'Patch size',
+                    value: '1.80 MB',
+                    sublabel: 'Full: 18.00 MB',
+                  ),
+                  UpdateDetailTileData(
+                    label: 'Arch',
+                    value: 'arm64-v8a',
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        expect(find.text('v1.5.1 → v1.5.2'), findsOneWidget);
+        expect(find.text('DELTA −90%'), findsOneWidget);
+        expect(find.text('1.80 MB'), findsOneWidget);
+        expect(find.text('Full: 18.00 MB'), findsOneWidget);
+        expect(find.text('arm64-v8a'), findsOneWidget);
+      });
+    }
+
+    testWidgets('UpdatesPage renders up-to-date and available delta states cleanly', (WidgetTester tester) async {
+      const packageInfoChannel = MethodChannel('dev.fluttercommunity.plus/package_info');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(packageInfoChannel, (call) async {
+        if (call.method == 'getAll') {
+          return <String, dynamic>{
+            'appName': 'Ledger',
+            'packageName': 'com.koumori.ledger',
+            'version': '1.5.1',
+            'buildNumber': '1015',
+            'buildSignature': '',
+            'installerStore': null,
+          };
+        }
+        return null;
+      });
+
+      final tempDir = (await tester.runAsync(
+        () => Directory.systemTemp.createTemp('ledger_updates_ui_'),
+      ))!;
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(packageInfoChannel, null);
+        try {
+          if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+        } catch (_) {}
+      });
+
+      final settingsStorage = SettingsStorage(directoryProvider: () async => tempDir);
+
+      // 1. Up to date
+      final upToDateService = _FakeUpdateService(
+        abi: 'arm64-v8a',
+        info: UpdateInfo(
+          latestVersion: '1.5.1',
+          latestBuildNumber: 1015,
+          downloadUrl: '',
+          releaseNotes: '',
+          hasUpdate: false,
+          currentVersion: '1.5.1',
+          currentBuildNumber: 1015,
+          selectedAbi: 'arm64-v8a',
+        ),
+      );
+      Future<void> waitForText(String text) async {
+        for (int i = 0; i < 20; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+          await tester.pump(const Duration(milliseconds: 50));
+          if (find.text(text).evaluate().isNotEmpty) return;
+        }
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.dark(),
+          home: UpdatesPage(
+            isDark: true,
+            settingsStorage: settingsStorage,
+            updateService: upToDateService,
+          ),
+        ),
+      );
+      await waitForText("You're up to date");
+      final visibleTexts = find
+          .byType(Text)
+          .evaluate()
+          .map((e) => (e.widget as Text).data ?? '')
+          .where((s) => s.isNotEmpty)
+          .toList();
+      expect(
+        find.text("You're up to date"),
+        findsOneWidget,
+        reason: 'Visible texts: $visibleTexts',
+      );
+      expect(find.text('CHECK FOR UPDATES'), findsOneWidget);
+
+      // 2. Update available with delta patch (light mode)
+      final availableService = _FakeUpdateService(
+        abi: 'arm64-v8a',
+        info: UpdateInfo(
+          latestVersion: '1.5.2',
+          latestBuildNumber: 1016,
+          downloadUrl: 'https://example.com/ledger-v1.5.2-arm64-v8a.apk',
+          releaseNotes: 'Smoother updates with wavy progress bar.',
+          hasUpdate: true,
+          currentVersion: '1.5.1',
+          currentBuildNumber: 1015,
+          selectedAbi: 'arm64-v8a',
+          fullApkSizeBytes: 18000000,
+          deltaPatchUrl: 'https://example.com/patch.ldgpatch',
+          deltaPatchSizeBytes: 1800000,
+          deltaTargetSha256: 'abc123',
+          sourceApkPath: '/data/app/base.apk',
+          publishedAt: '2026-12-27T00:00:00Z',
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          theme: ThemeData.light(),
+          home: UpdatesPage(
+            isDark: false,
+            settingsStorage: settingsStorage,
+            updateService: availableService,
+          ),
+        ),
+      );
+      await waitForText('Update available');
+      final availTexts = find
+          .byType(Text)
+          .evaluate()
+          .map((e) => (e.widget as Text).data ?? '')
+          .where((s) => s.isNotEmpty)
+          .toList();
+      expect(
+        find.text('Update available'),
+        findsOneWidget,
+        reason: 'Visible texts: $availTexts',
+      );
+      expect(find.text('DELTA −90%'), findsOneWidget);
+      expect(find.text("WHAT'S NEW"), findsOneWidget);
+      expect(find.text('Smoother updates with wavy progress bar.'), findsOneWidget);
+      expect(find.textContaining('DOWNLOAD ('), findsOneWidget);
     });
   });
 }

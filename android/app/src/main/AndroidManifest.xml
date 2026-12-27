@@ -16,6 +16,10 @@
                 android:resource="@xml/filepaths" />
         </provider>
 
+        <receiver
+            android:name=".UpdateInstallReceiver"
+            android:exported="false" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

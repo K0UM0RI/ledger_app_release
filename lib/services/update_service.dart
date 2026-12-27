@@ -36,6 +36,7 @@ class UpdateInfo {
   final int? deltaPatchSizeBytes;
   final String? deltaTargetSha256;
   final String? sourceApkPath;
+  final String publishedAt;
 
   UpdateInfo({
     required this.latestVersion,
@@ -52,6 +53,7 @@ class UpdateInfo {
     this.deltaPatchSizeBytes,
     this.deltaTargetSha256,
     this.sourceApkPath,
+    this.publishedAt = '',
   });
 
   bool get hasDeltaPatch =>
@@ -86,8 +88,10 @@ enum UpdateStage {
   applyingPatch,
   verifying,
   downloadingFull,
+  readyToInstall,
   installing,
   permissionRequired,
+  cancelled,
   error,
 }
 
@@ -95,10 +99,54 @@ class UpdateProgress {
   final UpdateStage stage;
   final double progress; // 0.0 to 1.0 (negative = indeterminate)
   final String message;
+  final int receivedBytes;
+  final int totalBytes;
+  final double bytesPerSecond;
+  final String? readyApkPath;
 
   const UpdateProgress({
     required this.stage,
     required this.progress,
+    required this.message,
+    this.receivedBytes = 0,
+    this.totalBytes = 0,
+    this.bytesPerSecond = 0,
+    this.readyApkPath,
+  });
+}
+
+class UpdateCancelToken {
+  bool _cancelled = false;
+  HttpClient? _activeClient;
+
+  bool get isCancelled => _cancelled;
+
+  void _attach(HttpClient client) {
+    _activeClient = client;
+    if (_cancelled) {
+      client.close(force: true);
+    }
+  }
+
+  void _detach(HttpClient client) {
+    if (identical(_activeClient, client)) {
+      _activeClient = null;
+    }
+  }
+
+  void cancel() {
+    if (_cancelled) return;
+    _cancelled = true;
+    _activeClient?.close(force: true);
+  }
+}
+
+class UpdateInstallEvent {
+  final String status; // 'SUCCESS' | 'ABORTED' | 'FAILED'
+  final String message;
+
+  const UpdateInstallEvent({
+    required this.status,
     required this.message,
   });
 }
@@ -110,6 +158,45 @@ class UpdateService {
       'https://api.github.com/repos/K0UM0RI/ledger_app_release/releases/latest';
   static const MethodChannel _channel =
       MethodChannel('com.koumori.ledger/updater');
+
+  static final StreamController<UpdateInstallEvent> _installEventsController =
+      StreamController<UpdateInstallEvent>.broadcast();
+  static bool _channelHandlerInstalled = false;
+
+  static void _ensureChannelHandler() {
+    if (_channelHandlerInstalled) return;
+    _channelHandlerInstalled = true;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'onInstallResult') {
+        final args = call.arguments;
+        if (args is Map) {
+          final status = (args['status'] as String?) ?? 'FAILED';
+          final message = (args['message'] as String?) ?? '';
+          _installEventsController.add(
+            UpdateInstallEvent(status: status, message: message),
+          );
+        }
+      }
+    });
+  }
+
+  /// Broadcast stream of Android `PackageInstaller` session results.
+  static Stream<UpdateInstallEvent> get installEvents {
+    _ensureChannelHandler();
+    return _installEventsController.stream;
+  }
+
+  /// Checks whether the app is allowed to install unknown APKs (API 26+).
+  Future<bool> canRequestPackageInstalls() async {
+    try {
+      final allowed = await _channel.invokeMethod<bool>(
+        'canRequestPackageInstalls',
+      );
+      return allowed ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
 
   /// Lightweight ABI lookup that avoids hashing the installed APK.
   Future<String> getPrimaryAbi() async {
@@ -179,6 +266,7 @@ class UpdateService {
         : int.tryParse(json['buildNumber']?.toString() ?? '') ?? 0;
     final releaseNotes =
         json['releaseNotes'] as String? ?? 'New version available.';
+    final publishedAt = json['publishedAt'] as String? ?? '';
 
     String downloadUrl = json['downloadUrl'] as String? ?? '';
     String selectedAbi = '';
@@ -274,6 +362,7 @@ class UpdateService {
       deltaPatchSizeBytes: deltaPatchSizeBytes,
       deltaTargetSha256: deltaTargetSha256,
       sourceApkPath: device.sourceApkPath,
+      publishedAt: publishedAt,
     );
   }
 
@@ -307,6 +396,7 @@ class UpdateService {
             (releaseJson['tag_name'] as String? ?? '').replaceFirst('v', '');
         final releaseNotes = releaseJson['body'] as String? ??
             'Bug fixes and performance improvements.';
+        final publishedAt = releaseJson['published_at'] as String? ?? '';
         String apkUrl = '';
 
         final assets = releaseJson['assets'] as List<dynamic>?;
@@ -354,6 +444,7 @@ class UpdateService {
           currentVersion: currentVersion,
           currentBuildNumber: currentBuildNumber,
           selectedAbi: device.primaryAbi,
+          publishedAt: publishedAt,
         );
       }
     } catch (_) {}
@@ -371,41 +462,71 @@ class UpdateService {
 
   /// Smart updater: attempts a small binary delta patch when available,
   /// verifies SHA-256, and automatically falls back to the full split APK if needed.
-  Stream<UpdateProgress> startSmartUpdate(UpdateInfo info) {
+  Stream<UpdateProgress> startSmartUpdate(
+    UpdateInfo info, {
+    UpdateCancelToken? cancelToken,
+    bool autoInstall = true,
+  }) {
     final controller = StreamController<UpdateProgress>();
+    _ensureChannelHandler();
 
     () async {
-      try {
-        final cacheDir = await getTemporaryDirectory();
-        final outputApkFile = File('${cacheDir.path}/ledger-update.apk');
-        if (outputApkFile.existsSync()) {
-          outputApkFile.deleteSync();
+      final cacheDir = await getTemporaryDirectory();
+      final outputApkFile = File('${cacheDir.path}/ledger-update.apk');
+      final partApkFile = File('${cacheDir.path}/ledger-update.apk.part');
+      final patchFile = File('${cacheDir.path}/ledger-patch.ldgpatch');
+      final patchPartFile = File('${cacheDir.path}/ledger-patch.ldgpatch.part');
+
+      void deleteIfExists(File f) {
+        if (f.existsSync()) {
+          try {
+            f.deleteSync();
+          } catch (_) {}
         }
+      }
+
+      try {
+        deleteIfExists(outputApkFile);
+        deleteIfExists(partApkFile);
+        deleteIfExists(patchFile);
+        deleteIfExists(patchPartFile);
 
         bool apkReady = false;
 
         // --- PATH A: BINARY DELTA PATCH ---
         if (info.hasDeltaPatch) {
-          final patchFile = File('${cacheDir.path}/ledger-patch.ldgpatch');
           try {
-            if (patchFile.existsSync()) patchFile.deleteSync();
-
             await _downloadFile(
               url: info.deltaPatchUrl!,
-              destination: patchFile,
+              destination: patchPartFile,
               expectedBytes: info.deltaPatchSizeBytes,
-              onProgress: (fraction, received, total) {
+              cancelToken: cancelToken,
+              onProgress: (fraction, received, total, speed) {
                 final pct = (fraction * 100).clamp(0, 100).toInt();
                 final sizeLabel = total > 0
                     ? '${UpdateInfo.formatBytes(received)} / ${UpdateInfo.formatBytes(total)}'
                     : UpdateInfo.formatBytes(received);
                 controller.add(UpdateProgress(
                   stage: UpdateStage.downloadingPatch,
-                  progress: fraction * 0.70,
+                  progress: fraction,
                   message: 'Downloading delta patch: $pct% ($sizeLabel)',
+                  receivedBytes: received,
+                  totalBytes: total,
+                  bytesPerSecond: speed,
                 ));
               },
             );
+
+            if (cancelToken?.isCancelled == true) {
+              controller.add(const UpdateProgress(
+                stage: UpdateStage.cancelled,
+                progress: 0,
+                message: 'Download cancelled.',
+              ));
+              return;
+            }
+
+            await patchPartFile.rename(patchFile.path);
 
             controller.add(const UpdateProgress(
               stage: UpdateStage.applyingPatch,
@@ -426,7 +547,7 @@ class UpdateService {
 
             controller.add(const UpdateProgress(
               stage: UpdateStage.verifying,
-              progress: 0.92,
+              progress: -1,
               message: 'Verifying reconstructed APK checksum...',
             ));
 
@@ -440,18 +561,23 @@ class UpdateService {
               await _logDeltaFallback(
                 'Checksum mismatch: expected ${info.deltaTargetSha256}, got $actualSha',
               );
-              if (outputApkFile.existsSync()) outputApkFile.deleteSync();
+              deleteIfExists(outputApkFile);
             }
           } catch (e) {
+            if (cancelToken?.isCancelled == true) {
+              controller.add(const UpdateProgress(
+                stage: UpdateStage.cancelled,
+                progress: 0,
+                message: 'Download cancelled.',
+              ));
+              return;
+            }
             // Any patch error -> fallback cleanly to full split APK
             await _logDeltaFallback(e.toString());
-            if (outputApkFile.existsSync()) outputApkFile.deleteSync();
+            deleteIfExists(outputApkFile);
           } finally {
-            if (patchFile.existsSync()) {
-              try {
-                patchFile.deleteSync();
-              } catch (_) {}
-            }
+            deleteIfExists(patchPartFile);
+            deleteIfExists(patchFile);
           }
         }
 
@@ -463,7 +589,6 @@ class UpdateService {
               progress: 0,
               message: 'No download URL available for this update.',
             ));
-            await controller.close();
             return;
           }
 
@@ -471,65 +596,102 @@ class UpdateService {
               info.selectedAbi.isNotEmpty ? ' (${info.selectedAbi})' : '';
           await _downloadFile(
             url: info.downloadUrl,
-            destination: outputApkFile,
+            destination: partApkFile,
             expectedBytes: info.fullApkSizeBytes,
-            onProgress: (fraction, received, total) {
+            cancelToken: cancelToken,
+            onProgress: (fraction, received, total, speed) {
               final pct = (fraction * 100).clamp(0, 100).toInt();
               final sizeLabel = total > 0
                   ? '${UpdateInfo.formatBytes(received)} / ${UpdateInfo.formatBytes(total)}'
                   : UpdateInfo.formatBytes(received);
               controller.add(UpdateProgress(
                 stage: UpdateStage.downloadingFull,
-                progress: fraction * 0.90,
+                progress: fraction,
                 message: 'Downloading APK$abiSuffix: $pct% ($sizeLabel)',
+                receivedBytes: received,
+                totalBytes: total,
+                bytesPerSecond: speed,
               ));
             },
           );
 
+          if (cancelToken?.isCancelled == true) {
+            controller.add(const UpdateProgress(
+              stage: UpdateStage.cancelled,
+              progress: 0,
+              message: 'Download cancelled.',
+            ));
+            return;
+          }
+
+          await partApkFile.rename(outputApkFile.path);
+
           if (info.fullApkSha256 != null && info.fullApkSha256!.isNotEmpty) {
             controller.add(const UpdateProgress(
               stage: UpdateStage.verifying,
-              progress: 0.95,
+              progress: -1,
               message: 'Verifying APK checksum...',
             ));
             final actualSha = await computeFileSha256(outputApkFile.path);
             if (actualSha != null &&
                 actualSha.toLowerCase() != info.fullApkSha256!.toLowerCase()) {
-              if (outputApkFile.existsSync()) outputApkFile.deleteSync();
+              deleteIfExists(outputApkFile);
               controller.add(const UpdateProgress(
                 stage: UpdateStage.error,
                 progress: 0,
                 message: 'Downloaded APK checksum verification failed.',
               ));
-              await controller.close();
               return;
             }
           }
         }
 
-        // --- LAUNCH ANDROID INSTALLER ---
-        controller.add(const UpdateProgress(
-          stage: UpdateStage.installing,
+        // --- APK VERIFIED & READY ---
+        controller.add(UpdateProgress(
+          stage: UpdateStage.readyToInstall,
           progress: 1.0,
-          message: 'Launching package installer...',
+          message: 'Update verified and ready to install.',
+          readyApkPath: outputApkFile.path,
+        ));
+
+        if (!autoInstall) return;
+
+        // --- LAUNCH ANDROID PACKAGE INSTALLER SESSION ---
+        controller.add(UpdateProgress(
+          stage: UpdateStage.installing,
+          progress: -1,
+          message: 'Preparing Android installer...',
+          readyApkPath: outputApkFile.path,
         ));
 
         final installResult = await installLocalApk(outputApkFile.path);
         if (installResult == 'PERMISSION_REQUIRED') {
-          controller.add(const UpdateProgress(
+          controller.add(UpdateProgress(
             stage: UpdateStage.permissionRequired,
             progress: 1.0,
             message:
-                'Enable "Allow from this source" in Android Settings, then tap Update again.',
+                'Enable "Allow from this source" in Android Settings, then return here to install.',
+            readyApkPath: outputApkFile.path,
           ));
         }
       } catch (e) {
+        if (cancelToken?.isCancelled == true) {
+          controller.add(const UpdateProgress(
+            stage: UpdateStage.cancelled,
+            progress: 0,
+            message: 'Download cancelled.',
+          ));
+          return;
+        }
         controller.add(UpdateProgress(
           stage: UpdateStage.error,
           progress: 0,
           message: 'Update failed: $e',
         ));
       } finally {
+        deleteIfExists(partApkFile);
+        deleteIfExists(patchPartFile);
+        deleteIfExists(patchFile);
         await controller.close();
       }
     }();
@@ -551,10 +713,17 @@ class UpdateService {
     required String url,
     required File destination,
     int? expectedBytes,
-    required void Function(double fraction, int received, int total) onProgress,
+    UpdateCancelToken? cancelToken,
+    required void Function(
+      double fraction,
+      int received,
+      int total,
+      double bytesPerSecond,
+    ) onProgress,
   }) async {
     final client = HttpClient();
     client.connectionTimeout = const Duration(seconds: 20);
+    cancelToken?._attach(client);
     try {
       final request = await client.getUrl(Uri.parse(url));
       request.headers.set('User-Agent', 'LedgerApp');
@@ -568,22 +737,35 @@ class UpdateService {
           ? response.contentLength
           : (expectedBytes ?? 0);
       int receivedBytes = 0;
+      final stopwatch = Stopwatch()..start();
+      int lastEmitMs = -100;
 
       final sink = destination.openWrite();
       try {
         await for (final chunk in response) {
+          if (cancelToken?.isCancelled == true) break;
           sink.add(chunk);
           receivedBytes += chunk.length;
-          final fraction = totalBytes > 0
-              ? (receivedBytes / totalBytes).clamp(0.0, 1.0)
-              : 0.0;
-          onProgress(fraction, receivedBytes, totalBytes);
+          final elapsedMs = stopwatch.elapsedMilliseconds;
+          final isComplete = totalBytes > 0 && receivedBytes >= totalBytes;
+          if (isComplete || elapsedMs - lastEmitMs >= 50) {
+            lastEmitMs = elapsedMs;
+            final fraction = totalBytes > 0
+                ? (receivedBytes / totalBytes).clamp(0.0, 1.0)
+                : 0.0;
+            final speed = elapsedMs > 0
+                ? receivedBytes / (elapsedMs / 1000.0)
+                : 0.0;
+            onProgress(fraction, receivedBytes, totalBytes, speed);
+          }
         }
         await sink.flush();
       } finally {
+        stopwatch.stop();
         await sink.close();
       }
     } finally {
+      cancelToken?._detach(client);
       client.close();
     }
   }

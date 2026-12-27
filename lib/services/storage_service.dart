@@ -318,6 +318,28 @@ class SettingsStorage {
       await _appendErrorLog('SettingsStorage.writeAutoArchiveZeroBalance', e);
     }
   }
+
+  // LOAD: Returns last time user checked for updates, or null if never
+  Future<DateTime?> readLastUpdateCheckAt() async {
+    final map = await _readSettingsMap();
+    final raw = map['lastUpdateCheckAt'];
+    if (raw is String && raw.isNotEmpty) {
+      return DateTime.tryParse(raw);
+    }
+    return null;
+  }
+
+  // SAVE: Persists the last update check timestamp atomically
+  Future<void> writeLastUpdateCheckAt(DateTime timestamp) async {
+    try {
+      final map = await _readSettingsMap();
+      map['lastUpdateCheckAt'] = timestamp.toIso8601String();
+      final file = await _localFile;
+      await _atomicWriteString(file, jsonEncode(map));
+    } catch (e) {
+      await _appendErrorLog('SettingsStorage.writeLastUpdateCheckAt', e);
+    }
+  }
 }
 
 class SyncMetadata {

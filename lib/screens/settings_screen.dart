@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../config/app_config.dart';
@@ -6,10 +5,11 @@ import '../services/drive_sync_service.dart';
 import '../services/storage_service.dart';
 import '../services/update_service.dart';
 import '../theme/ledger_theme.dart';
-import '../widgets/ota_download_dialog.dart';
 import 'export_data_screen.dart';
+import 'updates_screen.dart';
 
 export 'export_data_screen.dart';
+export 'updates_screen.dart';
 
 class SettingsPage extends StatefulWidget {
   final FriendStorage storage;
@@ -509,147 +509,6 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  void _checkForUpdates(BuildContext context) async {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogCtx) => AlertDialog(
-        backgroundColor: _isDark ? const Color(0xFF111111) : Colors.white,
-        content: Row(
-          children: [
-            const CircularProgressIndicator(color: Color(0xFFD71921)),
-            const SizedBox(width: 20),
-            Text(
-              "Checking for updates...",
-              style: TextStyle(color: _isDark ? Colors.white : Colors.black),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    try {
-      final updateInfo = await UpdateService().checkForUpdate();
-      if (!context.mounted) return;
-      Navigator.pop(context); // Close loading dialog
-
-      if (!updateInfo.hasUpdate) {
-        showDialog(
-          context: context,
-          builder: (dialogCtx) => AlertDialog(
-            backgroundColor: _isDark ? const Color(0xFF111111) : Colors.white,
-            title: Row(
-              children: [
-                const Icon(Icons.check_circle_outline, color: Colors.green),
-                const SizedBox(width: 10),
-                Text(
-                  "UP TO DATE",
-                  style: TextStyle(color: _isDark ? Colors.white : Colors.black, fontSize: 16),
-                ),
-              ],
-            ),
-            content: Text(
-              "You are on the latest version (v${updateInfo.currentVersion}).",
-              style: TextStyle(color: _isDark ? Colors.grey : Colors.black87),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogCtx),
-                child: const Text("OK", style: TextStyle(color: Color(0xFFD71921))),
-              ),
-            ],
-          ),
-        );
-      } else {
-        showDialog(
-          context: context,
-          builder: (dialogCtx) => AlertDialog(
-            backgroundColor: _isDark ? const Color(0xFF111111) : Colors.white,
-            title: Row(
-              children: [
-                const Icon(Icons.system_update_alt, color: Color(0xFFD71921)),
-                const SizedBox(width: 10),
-                Text(
-                  "UPDATE AVAILABLE",
-                  style: TextStyle(color: _isDark ? Colors.white : Colors.black, fontSize: 16),
-                ),
-              ],
-            ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  "Version ${updateInfo.latestVersion} is available (Current: ${updateInfo.currentVersion}).",
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: _isDark ? Colors.white : Colors.black,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  "Release Notes:",
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  updateInfo.releaseNotes,
-                  style: TextStyle(color: _isDark ? Colors.white70 : Colors.black87),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogCtx),
-                child: const Text("LATER", style: TextStyle(color: Colors.grey)),
-              ),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFD71921)),
-                onPressed: () {
-                  Navigator.pop(dialogCtx);
-                  _startOtaUpdate(context, updateInfo);
-                },
-                child: const Text("UPDATE NOW", style: TextStyle(color: Colors.white)),
-              ),
-            ],
-          ),
-        );
-      }
-    } catch (e) {
-      if (!context.mounted) return;
-      Navigator.pop(context);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text("Failed to check for updates: $e"),
-          backgroundColor: const Color(0xFFD71921),
-        ),
-      );
-    }
-  }
-
-  void _startOtaUpdate(BuildContext context, UpdateInfo updateInfo) {
-    if (updateInfo.downloadUrl.isEmpty && !updateInfo.hasDeltaPatch) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("No download URL found for this update."),
-          backgroundColor: Color(0xFFD71921),
-        ),
-      );
-      return;
-    }
-
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogCtx) {
-        return OtaDownloadDialog(
-          updateInfo: updateInfo,
-          isDark: _isDark,
-        );
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -733,9 +592,24 @@ class _SettingsPageState extends State<SettingsPage> {
             },
           ),
           ListTile(
-            leading: Icon(Icons.system_update_alt, color: _isDark ? Colors.white : Colors.black),
-            title: const Text("Check for Updates"),
-            onTap: () => _checkForUpdates(context),
+            key: const Key('settings_updates_tile'),
+            leading: Icon(
+              Icons.system_update_alt,
+              color: LedgerTheme.fallbackFor(isDark: _isDark).textPrimary,
+            ),
+            title: const Text("Updates"),
+            trailing: Icon(
+              Icons.chevron_right,
+              color: LedgerTheme.fallbackFor(isDark: _isDark).textSecondary,
+            ),
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => UpdatesPage(isDark: _isDark),
+                ),
+              );
+            },
           ),
           ListTile(
             key: const Key('settings_view_data_tile'),
