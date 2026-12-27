@@ -1,0 +1,29 @@
+name: Feature Request
+description: Suggest an improvement or new feature for Ledger App.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / Use Case
+      description: What problem does this solve or how would you use it?
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution
+      description: Describe how you envision this feature working (include dark/light UI ideas if applicable).
+    validations:
+      required: true
+
+  - type: textarea
+    id: privacy
+    attributes:
+      label: Offline & Privacy Considerations
+      description: Ledger is offline-first and private. Does this feature require any network access or new permissions?
+      placeholder: Works fully offline with no extra permissions.
+    validations:
+      required: false

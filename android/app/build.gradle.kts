@@ -56,13 +56,21 @@ android {
 
     buildTypes {
         release {
-            if (!hasReleaseSigning) {
-                throw GradleException(
-                    "Missing release signing config. Create android/key.properties and android/upload-keystore.jks (see android/key.properties.example)."
-                )
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
             }
-            signingConfig = signingConfigs.getByName("release")
         }
+    }
+}
+
+gradle.taskGraph.whenReady {
+    val isReleaseBuild = allTasks.any { task ->
+        task.name.contains("Release", ignoreCase = true)
+    }
+    if (isReleaseBuild && !hasReleaseSigning) {
+        throw GradleException(
+            "Missing release signing config. Create android/key.properties and android/upload-keystore.jks (see android/key.properties.example)."
+        )
     }
 }
 
