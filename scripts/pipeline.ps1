@@ -684,8 +684,9 @@ $PipelineWorkerScript = {
             if ($binaryExtensions -contains $ext) { continue }
             $fullPath = Join-Path $RepoDir ($norm -replace '/', '\')
             if (-not (Test-Path $fullPath -PathType Leaf)) { continue }
-            $hit = Select-String -Path $fullPath -Pattern '^\s*(storePassword|keyPassword)\s*=\s*\S+' -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($null -ne $hit) {
+            $hits = @(Select-String -Path $fullPath -Pattern '^\s*(storePassword|keyPassword)\s*=\s*\S+' -ErrorAction SilentlyContinue |
+                Where-Object { $_.Line -notmatch '=\s*(keystoreProperties\[|System\.getenv\(|project\.findProperty\(|providers\.)' })
+            if ($hits.Count -gt 0) {
                 Fail-Pipeline -Index 5 -Message "SECURITY VIOLATION: Plaintext signing password assignment found in $norm"
             }
         }
