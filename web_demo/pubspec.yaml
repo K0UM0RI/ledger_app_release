@@ -1,0 +1,28 @@
+name: ledger_web_demo
+description: "Browser demo of Ledger with sample data. Built into docs/app."
+publish_to: 'none'
+version: 1.6.0+1018
+
+environment:
+  sdk: ^3.10.7
+
+dependencies:
+  flutter:
+    sdk: flutter
+  ledger_app:
+    path: ..
+  file: ^7.0.1
+  package_info_plus: ^9.0.1
+  path_provider_platform_interface: ^2.1.2
+  share_plus_platform_interface: ^6.0.0
+  web: ^1.1.1
+
+dependency_overrides:
+  google_sign_in_web:
+    path: no_google_sign_in
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
