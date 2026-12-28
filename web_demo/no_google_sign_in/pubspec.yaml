@@ -1,0 +1,23 @@
+name: google_sign_in_web
+description: "Replaces google_sign_in_web in the demo, so Google's sign-in script is never loaded."
+publish_to: 'none'
+version: 1.0.0
+
+environment:
+  sdk: ^3.10.7
+  flutter: ">=3.38.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_web_plugins:
+    sdk: flutter
+  google_sign_in_platform_interface: ^2.4.5
+
+flutter:
+  plugin:
+    implements: google_sign_in
+    platforms:
+      web:
+        pluginClass: NoGoogleSignIn
+        fileName: google_sign_in_web.dart
