@@ -60,3 +60,7 @@ scripts/local_defines.json
 /AGENTS.md
 /CODE_ANALYSIS.md
 /VS_CODE_GUIDE.md
+
+# Generated browser demo & GitHub Pages build outputs (built by .github/workflows/pages.yml)
+/docs/app/
+/_site/

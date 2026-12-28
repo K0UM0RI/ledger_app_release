@@ -243,6 +243,19 @@ final RegExp _pubspecVersionRegex = RegExp(
   );
 }
 
+/// Replaces `version: X.Y.Z+N` in [pubspecContent] with [version]+[buildNumber].
+String syncPubspecVersion(
+  String pubspecContent,
+  String version,
+  int buildNumber,
+) {
+  parsePubspecVersion(pubspecContent);
+  return pubspecContent.replaceFirst(
+    _pubspecVersionRegex,
+    'version: $version+$buildNumber',
+  );
+}
+
 /// Replaces `{{KEY}}` placeholders with values from [tokens].
 String renderTemplate(String template, Map<String, String> tokens) {
   var result = template;
@@ -567,6 +580,19 @@ Future<void> main(List<String> args) async {
         final result = bumpPubspecVersion(content, bumpType);
         if (bumpType.trim().toLowerCase() != 'none') {
           await pubspecFile.writeAsString(result.updatedContent);
+          final webDemoPubspec = File(
+            '${pubspecFile.parent.path}${Platform.pathSeparator}web_demo${Platform.pathSeparator}pubspec.yaml',
+          );
+          if (webDemoPubspec.existsSync()) {
+            final demoContent = await webDemoPubspec.readAsString();
+            await webDemoPubspec.writeAsString(
+              syncPubspecVersion(
+                demoContent,
+                result.version,
+                result.buildNumber,
+              ),
+            );
+          }
         }
         stdout.writeln(
           jsonEncode(<String, Object>{

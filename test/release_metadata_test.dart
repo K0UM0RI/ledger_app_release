@@ -46,6 +46,9 @@ void main() {
           () => bumpPubspecVersion(sample, 'invalid'),
           throwsArgumentError,
         );
+
+        final synced = syncPubspecVersion(sample, '1.6.1', 1019);
+        expect(synced, contains('version: 1.6.1+1019'));
       },
     );
 

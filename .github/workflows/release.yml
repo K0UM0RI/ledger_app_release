@@ -26,6 +26,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  actions: write
 
 concurrency:
   group: release
@@ -183,12 +184,17 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add pubspec.yaml version.json README.md LICENSE docs/
+          if [ -f web_demo/pubspec.yaml ]; then
+            git add web_demo/pubspec.yaml
+          fi
           if ! git diff --cached --quiet; then
             git commit -m "Release v${VERSION} (Build ${BUILD_NUMBER}) - ${RELEASE_NOTES}"
           fi
           git tag -fa "v${VERSION}" -m "Ledger v${VERSION} (Build ${BUILD_NUMBER})"
           git push origin "refs/tags/v${VERSION}" --force
-          if ! git push origin HEAD:main; then
+          if git push origin HEAD:main; then
+            gh workflow run pages.yml --ref main || true
+          else
             echo "::notice::Direct push to main blocked by branch ruleset; opening release metadata PR instead."
             branch="release/v${VERSION}"
             git push origin "HEAD:refs/heads/${branch}" --force
@@ -197,7 +203,7 @@ jobs:
                 --base main \
                 --head "$branch" \
                 --title "Release v${VERSION} (Build ${BUILD_NUMBER})" \
-                --body "Automated release metadata update for v${VERSION} (\`pubspec.yaml\`, \`version.json\`, \`README.md\`, \`LICENSE\`, \`docs/\`)."
+                --body "Automated release metadata update for v${VERSION} (\`pubspec.yaml\`, \`web_demo/pubspec.yaml\`, \`version.json\`, \`README.md\`, \`LICENSE\`, \`docs/\`). Merging this PR automatically rebuilds and deploys GitHub Pages."
             fi
           fi
 
