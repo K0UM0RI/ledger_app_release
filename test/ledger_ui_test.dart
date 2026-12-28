@@ -406,6 +406,33 @@ void main() {
       },
     );
 
+    test(
+      'SettingsStorage serializes concurrent writes without losing fields',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp(
+          'ledger_settings_race_',
+        );
+        addTearDown(() {
+          if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+        });
+
+        final storage = SettingsStorage(directoryProvider: () async => tempDir);
+        final now = DateTime(2026, 12, 28, 3, 30);
+        await Future.wait([
+          storage.writeDarkMode(true),
+          storage.writeAutoCheckUpdates(true),
+          storage.writeLastUpdateCheckAt(now),
+          storage.writeAvailableUpdateVersion('1.6.0'),
+          storage.writeAutoCheckUpdates(false),
+        ]);
+
+        expect(await storage.readDarkMode(), isTrue);
+        expect(await storage.readAutoCheckUpdates(), isFalse);
+        expect(await storage.readAvailableUpdateVersion(), '1.6.0');
+        expect(await storage.readLastUpdateCheckAt(), now);
+      },
+    );
+
     for (final isDark in [true, false]) {
       final mode = isDark ? 'dark' : 'light';
 

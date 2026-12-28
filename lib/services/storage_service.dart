@@ -257,10 +257,10 @@ class SettingsStorage {
     return File('$path/settings.json');
   }
 
-  Future<Map<String, dynamic>> _readSettingsMap() async {
-    File? file;
+  static final Map<String, Future<void>> _settingsUpdateLocks = {};
+
+  Future<Map<String, dynamic>> _readSettingsMapUnlocked(File file) async {
     try {
-      file = await _localFile;
       if (!await file.exists()) return {};
 
       final contents = await file.readAsString();
@@ -271,7 +271,6 @@ class SettingsStorage {
       return {};
     } catch (e) {
       await _appendErrorLog('SettingsStorage._readSettingsMap', e);
-      if (file == null) return {};
       final bakFile = File('${file.path}.bak');
       try {
         if (await bakFile.exists()) {
@@ -289,6 +288,53 @@ class SettingsStorage {
     }
   }
 
+  Future<Map<String, dynamic>> _readSettingsMap() async {
+    try {
+      final file = await _localFile;
+      return await _readSettingsMapUnlocked(file);
+    } catch (e) {
+      await _appendErrorLog('SettingsStorage._readSettingsMap', e);
+      return {};
+    }
+  }
+
+  /// Serializes read-modify-write mutations per settings file so concurrent
+  /// writes (e.g. toggling auto-check while an update check persists its result)
+  /// never clobber each other.
+  Future<void> _updateSettings(
+    String source,
+    void Function(Map<String, dynamic> map) mutate,
+  ) async {
+    File file;
+    try {
+      file = await _localFile;
+    } catch (e) {
+      await _appendErrorLog(source, e);
+      return;
+    }
+
+    final key = file.path;
+    final previous = _settingsUpdateLocks[key] ?? Future<void>.value();
+    late final Future<void> current;
+    current = previous.catchError((_) {}).then((_) async {
+      try {
+        final map = await _readSettingsMapUnlocked(file);
+        mutate(map);
+        await _atomicWriteString(file, jsonEncode(map));
+      } catch (e) {
+        await _appendErrorLog(source, e);
+      }
+    });
+    _settingsUpdateLocks[key] = current;
+    try {
+      await current;
+    } finally {
+      if (identical(_settingsUpdateLocks[key], current)) {
+        _settingsUpdateLocks.remove(key);
+      }
+    }
+  }
+
   // LOAD: Returns true if Dark Mode was on, false otherwise
   Future<bool> readDarkMode() async {
     final map = await _readSettingsMap();
@@ -296,15 +342,10 @@ class SettingsStorage {
   }
 
   // SAVE: Writes the boolean to disk
-  Future<void> writeDarkMode(bool isDark) async {
-    try {
-      final map = await _readSettingsMap();
+  Future<void> writeDarkMode(bool isDark) {
+    return _updateSettings('SettingsStorage.writeDarkMode', (map) {
       map['isDark'] = isDark;
-      final file = await _localFile;
-      await _atomicWriteString(file, jsonEncode(map));
-    } catch (e) {
-      await _appendErrorLog('SettingsStorage.writeDarkMode', e);
-    }
+    });
   }
 
   // LOAD: Returns true if auto-archive for 0 balance friends is on (defaults to true)
@@ -314,15 +355,12 @@ class SettingsStorage {
   }
 
   // SAVE: Writes the auto-archive setting to disk
-  Future<void> writeAutoArchiveZeroBalance(bool autoArchive) async {
-    try {
-      final map = await _readSettingsMap();
+  Future<void> writeAutoArchiveZeroBalance(bool autoArchive) {
+    return _updateSettings('SettingsStorage.writeAutoArchiveZeroBalance', (
+      map,
+    ) {
       map['autoArchiveZeroBalance'] = autoArchive;
-      final file = await _localFile;
-      await _atomicWriteString(file, jsonEncode(map));
-    } catch (e) {
-      await _appendErrorLog('SettingsStorage.writeAutoArchiveZeroBalance', e);
-    }
+    });
   }
 
   // LOAD: Returns last time user checked for updates, or null if never
@@ -336,15 +374,10 @@ class SettingsStorage {
   }
 
   // SAVE: Persists the last update check timestamp atomically
-  Future<void> writeLastUpdateCheckAt(DateTime timestamp) async {
-    try {
-      final map = await _readSettingsMap();
+  Future<void> writeLastUpdateCheckAt(DateTime timestamp) {
+    return _updateSettings('SettingsStorage.writeLastUpdateCheckAt', (map) {
       map['lastUpdateCheckAt'] = timestamp.toIso8601String();
-      final file = await _localFile;
-      await _atomicWriteString(file, jsonEncode(map));
-    } catch (e) {
-      await _appendErrorLog('SettingsStorage.writeLastUpdateCheckAt', e);
-    }
+    });
   }
 
   // LOAD: Returns true if automatic update checks are enabled (opt-in, defaults to false)
@@ -354,15 +387,10 @@ class SettingsStorage {
   }
 
   // SAVE: Persists the opt-in automatic update check preference
-  Future<void> writeAutoCheckUpdates(bool enabled) async {
-    try {
-      final map = await _readSettingsMap();
+  Future<void> writeAutoCheckUpdates(bool enabled) {
+    return _updateSettings('SettingsStorage.writeAutoCheckUpdates', (map) {
       map['autoCheckUpdates'] = enabled;
-      final file = await _localFile;
-      await _atomicWriteString(file, jsonEncode(map));
-    } catch (e) {
-      await _appendErrorLog('SettingsStorage.writeAutoCheckUpdates', e);
-    }
+    });
   }
 
   // LOAD: Returns cached available update version string, or null if none
@@ -376,19 +404,16 @@ class SettingsStorage {
   }
 
   // SAVE: Persists or clears the cached available update version
-  Future<void> writeAvailableUpdateVersion(String? version) async {
-    try {
-      final map = await _readSettingsMap();
+  Future<void> writeAvailableUpdateVersion(String? version) {
+    return _updateSettings('SettingsStorage.writeAvailableUpdateVersion', (
+      map,
+    ) {
       if (version != null && version.trim().isNotEmpty) {
         map['availableUpdateVersion'] = version.trim();
       } else {
         map.remove('availableUpdateVersion');
       }
-      final file = await _localFile;
-      await _atomicWriteString(file, jsonEncode(map));
-    } catch (e) {
-      await _appendErrorLog('SettingsStorage.writeAvailableUpdateVersion', e);
-    }
+    });
   }
 }
 
