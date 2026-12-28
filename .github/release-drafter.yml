@@ -6,35 +6,42 @@ template: |
   $CHANGES
 categories:
   - title: '🚀 Features'
-    labels:
-      - 'feat'
-      - 'enhancement'
+    semver-increment: minor
+    when:
+      labels:
+        - 'feat'
+        - 'enhancement'
   - title: '🐛 Bug Fixes'
-    labels:
-      - 'fix'
-      - 'bug'
+    semver-increment: patch
+    when:
+      labels:
+        - 'fix'
+        - 'bug'
   - title: '🧰 Maintenance'
-    labels:
-      - 'chore'
-      - 'ci'
-      - 'dependencies'
-      - 'docs'
-change-template: '- $TITLE (#$NUMBER) @$AUTHOR'
+    when:
+      labels:
+        - 'chore'
+        - 'ci'
+        - 'dependencies'
+        - 'docs'
+  - type: 'version-resolver'
+    semver-increment: major
+    when:
+      labels:
+        - 'major'
+        - 'breaking'
+  - type: 'version-resolver'
+    semver-increment: minor
+    when:
+      labels:
+        - 'minor'
+  - type: 'version-resolver'
+    semver-increment: patch
+    when:
+      labels:
+        - 'patch'
+change-template: '- $CHANGE_TITLE ($CHANGE_REFERENCE) $CHANGE_AUTHORS'
 version-resolver:
-  major:
-    labels:
-      - 'major'
-      - 'breaking'
-  minor:
-    labels:
-      - 'minor'
-      - 'feat'
-      - 'enhancement'
-  patch:
-    labels:
-      - 'patch'
-      - 'fix'
-      - 'bug'
   default: patch
 autolabeler:
   - label: 'feat'

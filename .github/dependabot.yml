@@ -12,6 +12,8 @@ updates:
     ignore:
       - dependency-name: "google_sign_in"
         update-types: ["version-update:semver-major"]
+      - dependency-name: "pdf"
+        versions: [">=3.14.0"]
 
   - package-ecosystem: "gradle"
     directory: "/android"
