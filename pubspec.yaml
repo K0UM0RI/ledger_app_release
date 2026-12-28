@@ -29,7 +29,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  path_provider: ^2.1.2 #packaged to find safe storage path added by me
+  path_provider: ^2.1.7 #packaged to find safe storage path added by me
   package_info_plus: ^10.2.2
   share_plus: ^13.3.1
   pdf: ^3.12.0
@@ -38,7 +38,7 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_launcher_icons: ^0.13.1
+  flutter_launcher_icons: ^0.14.4
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is
