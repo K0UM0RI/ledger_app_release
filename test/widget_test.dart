@@ -15,6 +15,7 @@ import 'package:ledger_app/services/pdf_service.dart';
 import 'package:ledger_app/services/storage_service.dart';
 import 'package:ledger_app/services/update_service.dart';
 import 'package:ledger_app/widgets/add_friend_dialog.dart';
+import 'package:ledger_app/widgets/ledger_ui.dart';
 import 'package:ledger_app/widgets/quick_calculator_tab.dart';
 import 'package:ledger_app/widgets/transaction_dialogs.dart';
 import 'package:ledger_app/widgets/update_info_card.dart';
@@ -611,10 +612,23 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Active transaction is visible immediately
+      // Active transaction is visible immediately and no gray LedgerCard boxes are rendered
       expect(find.text('Active Snacks'), findsOneWidget);
+      expect(find.byType(LedgerCard), findsNothing);
+      expect(find.text('EXPAND ALL'), findsNothing);
+      expect(find.text('FOLD ALL'), findsNothing);
 
-      // Both settled cycles are folded by default with date-range titles & transaction counts
+      // Multiple settled cycles are compacted under a single collapsed "Settled history" row
+      expect(find.text('Settled history'), findsOneWidget);
+      expect(find.text('2 cycles · 4 transactions'), findsOneWidget);
+      expect(find.text('2026-10-04 → 2026-10-05'), findsNothing);
+      expect(find.text('2026-10-01 → 2026-10-02'), findsNothing);
+      expect(find.text('Old Dinner'), findsNothing);
+      expect(find.text('Old Coffee'), findsNothing);
+
+      // Expand "Settled history" to reveal the settled cycles (still folded individually)
+      await tester.tap(find.byKey(const Key('settled_history_toggle')));
+      await tester.pumpAndSettle();
       expect(find.text('2026-10-04 → 2026-10-05'), findsOneWidget);
       expect(find.text('2026-10-01 → 2026-10-02'), findsOneWidget);
       expect(find.text('2 transactions'), findsNWidgets(2));
@@ -629,23 +643,17 @@ void main() {
       expect(find.text('Old Dinner'), findsOneWidget);
       expect(find.text('Old Coffee'), findsNothing);
 
-      // Tap Cycle #2 again to fold it back
-      await tester.tap(find.text('2026-10-04 → 2026-10-05'));
+      // Folding "Settled history" compacts everything back to 1 row and resets inner expansion
+      await tester.tap(find.byKey(const Key('settled_history_toggle')));
       await tester.pumpAndSettle();
+      expect(find.text('2026-10-04 → 2026-10-05'), findsNothing);
       expect(find.text('Old Dinner'), findsNothing);
 
-      // Tap EXPAND ALL to unfold every settled cycle
-      await tester.tap(find.text('EXPAND ALL'));
+      // Re-opening "Settled history" shows individual cycles cleanly folded
+      await tester.tap(find.byKey(const Key('settled_history_toggle')));
       await tester.pumpAndSettle();
-      expect(find.text('Old Dinner'), findsOneWidget);
-      expect(find.text('Old Coffee'), findsOneWidget);
-      expect(find.text('FOLD ALL'), findsOneWidget);
-
-      // Tap FOLD ALL to fold them back
-      await tester.tap(find.text('FOLD ALL'));
-      await tester.pumpAndSettle();
+      expect(find.text('2026-10-04 → 2026-10-05'), findsOneWidget);
       expect(find.text('Old Dinner'), findsNothing);
-      expect(find.text('Old Coffee'), findsNothing);
 
       // Verify simplified Settle Up dialog message
       await tester.tap(find.byIcon(Icons.handshake));
@@ -667,6 +675,40 @@ void main() {
       );
       await tester.tap(find.text('CANCEL'));
       await tester.pumpAndSettle();
+    });
+
+    testWidgets('FriendDetailsPage shows single settled cycle directly without group wrapper', (WidgetTester tester) async {
+      final friend = Friend(id: 'fold_single', name: 'Nadia');
+      friend.addTransaction(Transaction(
+        amount: 80.0,
+        date: DateTime(2026, 10, 1, 10, 0),
+        reason: 'Lunch',
+      ));
+      friend.addTransaction(Transaction(
+        amount: -80.0,
+        date: DateTime(2026, 10, 2, 11, 0),
+        reason: 'Settled up',
+      ));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: FriendDetailsPage(
+            friend: friend,
+            onSave: () {},
+            isDark: false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LedgerCard), findsNothing);
+      expect(find.text('Settled history'), findsNothing);
+      expect(find.text('2026-10-01 → 2026-10-02'), findsOneWidget);
+      expect(find.text('Lunch'), findsNothing);
+
+      await tester.tap(find.text('2026-10-01 → 2026-10-02'));
+      await tester.pumpAndSettle();
+      expect(find.text('Lunch'), findsOneWidget);
     });
 
     testWidgets('SettingsPage shows View Data and hides Import, Export, and Wipe Data', (WidgetTester tester) async {

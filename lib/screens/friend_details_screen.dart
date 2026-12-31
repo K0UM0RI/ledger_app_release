@@ -31,8 +31,10 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
   final QuickCalculatorController _calculatorController =
       QuickCalculatorController();
 
-  // Tracks which settled cycles (by 1-based cycleNumber) are currently unfolded
+  // Tracks which settled cycles (by 1-based cycleNumber) are currently unfolded.
   final Set<int> _expandedSettledCycles = {};
+  // Tracks whether the multi-cycle "Settled history" group is unfolded.
+  bool _isSettledHistoryExpanded = false;
 
   @override
   void initState() {
@@ -249,8 +251,8 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
     final bool isLent = tx.amount >= 0;
     final Color color = isLent ? colors.positive : colors.negative;
 
-    final tile = ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+    return ListTile(
+      contentPadding: EdgeInsets.fromLTRB(isInsideCycle ? 12 : 16, 0, 16, 0),
       dense: true,
       visualDensity: const VisualDensity(vertical: -2),
       horizontalTitleGap: 12,
@@ -299,105 +301,199 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
         ),
       ),
     );
-
-    if (isInsideCycle) return tile;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-      child: LedgerCard(isDark: widget.isDark, child: tile),
-    );
   }
 
-  Widget _buildSettledCycleCard(TransactionCycle cycle, LedgerColors colors) {
+  Widget _buildSettledCycleRow(
+    TransactionCycle cycle,
+    LedgerColors colors, {
+    bool isNested = false,
+  }) {
     final bool isExpanded = _expandedSettledCycles.contains(cycle.cycleNumber);
     final count = cycle.transactions.length;
     final txLabel = count == 1 ? "1 transaction" : "$count transactions";
     final cycleTxsNewestFirst = cycle.transactions.reversed.toList();
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-      child: LedgerCard(
-        isDark: widget.isDark,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            InkWell(
-              onTap: () {
-                setState(() {
-                  if (isExpanded) {
-                    _expandedSettledCycles.remove(cycle.cycleNumber);
-                  } else {
-                    _expandedSettledCycles.add(cycle.cycleNumber);
-                  }
-                });
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 10,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        InkWell(
+          onTap: () {
+            setState(() {
+              if (isExpanded) {
+                _expandedSettledCycles.remove(cycle.cycleNumber);
+              } else {
+                _expandedSettledCycles.add(cycle.cycleNumber);
+              }
+            });
+          },
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(isNested ? 12 : 16, 10, 16, 10),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.check_circle_outline,
+                  color: colors.positive,
+                  size: isNested ? 18 : 20,
                 ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.check_circle_outline,
-                      color: colors.positive,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _formatCycleDateRange(cycle),
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 0.4,
-                              color: colors.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            txLabel,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: colors.textSecondary,
-                            ),
-                          ),
-                        ],
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _formatCycleDateRange(cycle),
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 0.4,
+                          color: colors.textPrimary,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    MoneyText(
-                      cycle.totalVolume,
-                      color: colors.textSecondary,
-                      fontSize: 14,
-                    ),
-                    const SizedBox(width: 4),
-                    Icon(
-                      isExpanded
-                          ? Icons.keyboard_arrow_up
-                          : Icons.keyboard_arrow_down,
-                      color: colors.textSecondary,
-                      size: 20,
-                    ),
-                  ],
+                      const SizedBox(height: 2),
+                      Text(
+                        txLabel,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
+                const SizedBox(width: 8),
+                MoneyText(
+                  cycle.totalVolume,
+                  color: colors.textSecondary,
+                  fontSize: 14,
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  isExpanded
+                      ? Icons.keyboard_arrow_up
+                      : Icons.keyboard_arrow_down,
+                  color: colors.textSecondary,
+                  size: 20,
+                ),
+              ],
             ),
-            if (isExpanded) ...[
-              Divider(height: 1, thickness: 1, color: colors.border),
-              ...cycleTxsNewestFirst.map(
-                (tx) => _buildTransactionTile(tx, colors, isInsideCycle: true),
-              ),
-            ],
-          ],
+          ),
         ),
-      ),
+        if (isExpanded)
+          Container(
+            margin: EdgeInsets.only(left: isNested ? 20 : 25, bottom: 4),
+            decoration: BoxDecoration(
+              border: Border(left: BorderSide(color: colors.border, width: 1.5)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: cycleTxsNewestFirst
+                  .map(
+                    (tx) =>
+                        _buildTransactionTile(tx, colors, isInsideCycle: true),
+                  )
+                  .toList(),
+            ),
+          ),
+      ],
     );
   }
 
-  Widget _buildBalanceCard(LedgerColors colors) {
+  Widget _buildSettledHistoryGroup(
+    List<TransactionCycle> settledCycles,
+    LedgerColors colors,
+  ) {
+    final totalTransactions = settledCycles.fold<int>(
+      0,
+      (sum, cycle) => sum + cycle.transactions.length,
+    );
+    final cyclesNewestFirst = settledCycles.reversed.toList();
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        InkWell(
+          key: const Key('settled_history_toggle'),
+          onTap: () {
+            setState(() {
+              _isSettledHistoryExpanded = !_isSettledHistoryExpanded;
+              if (!_isSettledHistoryExpanded) {
+                _expandedSettledCycles.clear();
+              }
+            });
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(
+              children: [
+                Icon(Icons.history, color: colors.textSecondary, size: 20),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Settled history',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${settledCycles.length} cycles · $totalTransactions transactions',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(
+                  _isSettledHistoryExpanded
+                      ? Icons.keyboard_arrow_up
+                      : Icons.keyboard_arrow_down,
+                  color: colors.textSecondary,
+                  size: 20,
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (_isSettledHistoryExpanded)
+          Container(
+            margin: const EdgeInsets.only(left: 25, bottom: 4),
+            decoration: BoxDecoration(
+              border: Border(left: BorderSide(color: colors.border, width: 1.5)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (int i = 0; i < cyclesNewestFirst.length; i++) ...[
+                  if (i > 0)
+                    Divider(
+                      height: 1,
+                      thickness: 1,
+                      indent: 12,
+                      endIndent: 16,
+                      color: colors.border,
+                    ),
+                  _buildSettledCycleRow(
+                    cyclesNewestFirst[i],
+                    colors,
+                    isNested: true,
+                  ),
+                ],
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildBalanceSection(LedgerColors colors) {
     final friend = widget.friend;
     final (String label, Color color) = friend.hasZeroBalance
         ? ('All settled', colors.textPrimary)
@@ -405,56 +501,58 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
         ? ('${friend.name} owes you', colors.positive)
         : ('You owe ${friend.name}', colors.negative);
 
-    return LedgerCard(
-      isDark: widget.isDark,
-      radius: 16,
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        // Wraps the button under the balance when they don't fit side by side.
-        child: Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 12,
-          runSpacing: 10,
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 13, color: colors.textSecondary),
-                ),
-                const SizedBox(height: 2),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: MoneyText(
-                    friend.amountOwed.abs(),
-                    color: color,
-                    fontSize: 24,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+          // Wraps the button under the balance when they don't fit side by side.
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 10,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13, color: colors.textSecondary),
                   ),
-                ),
-              ],
-            ),
-            if (!friend.hasZeroBalance)
-              Tooltip(
-                message: "Settle Up",
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: colors.surfaceSubtle,
-                    foregroundColor: colors.textPrimary,
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                  const SizedBox(height: 2),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: MoneyText(
+                      friend.amountOwed.abs(),
+                      color: color,
+                      fontSize: 24,
+                    ),
                   ),
-                  icon: const Icon(Icons.handshake, size: 16),
-                  label: const Text("SETTLE UP"),
-                  onPressed: _settleUp,
-                ),
+                ],
               ),
-          ],
+              if (!friend.hasZeroBalance)
+                Tooltip(
+                  message: "Settle Up",
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: colors.surfaceSubtle,
+                      foregroundColor: colors.textPrimary,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                    ),
+                    icon: const Icon(Icons.handshake, size: 16),
+                    label: const Text("SETTLE UP"),
+                    onPressed: _settleUp,
+                  ),
+                ),
+            ],
+          ),
         ),
-      ),
+        Divider(height: 1, thickness: 1, color: colors.border),
+      ],
     );
   }
 
@@ -468,16 +566,11 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
         allCycles.isNotEmpty && !allCycles.last.isSettled
         ? allCycles.last
         : null;
-    final bool allSettledExpanded =
-        settledCycles.isNotEmpty &&
-        settledCycles.every(
-          (c) => _expandedSettledCycles.contains(c.cycleNumber),
-        );
-
-    final List<Object> ledgerItems = [
-      if (activeCycle != null) ...activeCycle.transactions.reversed,
-      ...settledCycles.reversed,
-    ];
+    final List<Transaction> activeTransactions = activeCycle == null
+        ? const []
+        : activeCycle.transactions.reversed.toList();
+    final bool hasAnyLedgerEntries =
+        activeTransactions.isNotEmpty || settledCycles.isNotEmpty;
 
     return Scaffold(
       appBar: AppBar(
@@ -558,46 +651,14 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
         children: [
           CustomScrollView(
             slivers: [
+              SliverToBoxAdapter(child: _buildBalanceSection(colors)),
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                sliver: SliverToBoxAdapter(child: _buildBalanceCard(colors)),
-              ),
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(20, 2, 8, 0),
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
                 sliver: SliverToBoxAdapter(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 48),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: SectionLabel("HISTORY", isDark: widget.isDark),
-                        ),
-                        if (settledCycles.isNotEmpty)
-                          TextButton(
-                            style: TextButton.styleFrom(
-                              foregroundColor: colors.textPrimary,
-                            ),
-                            onPressed: () {
-                              setState(() {
-                                if (allSettledExpanded) {
-                                  _expandedSettledCycles.clear();
-                                } else {
-                                  _expandedSettledCycles.addAll(
-                                    settledCycles.map((c) => c.cycleNumber),
-                                  );
-                                }
-                              });
-                            },
-                            child: Text(
-                              allSettledExpanded ? "FOLD ALL" : "EXPAND ALL",
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
+                  child: SectionLabel("HISTORY", isDark: widget.isDark),
                 ),
               ),
-              if (ledgerItems.isEmpty)
+              if (!hasAnyLedgerEntries)
                 SliverFillRemaining(
                   hasScrollBody: false,
                   child: EmptyState(
@@ -607,20 +668,36 @@ class _FriendDetailsPageState extends State<FriendDetailsPage>
                     isDark: widget.isDark,
                   ),
                 )
-              else
-                SliverPadding(
-                  padding: const EdgeInsets.only(bottom: 88),
-                  sliver: SliverList.builder(
-                    itemCount: ledgerItems.length,
-                    itemBuilder: (context, index) {
-                      final item = ledgerItems[index];
-                      if (item is TransactionCycle) {
-                        return _buildSettledCycleCard(item, colors);
-                      }
-                      return _buildTransactionTile(item as Transaction, colors);
-                    },
+              else ...[
+                if (activeTransactions.isNotEmpty)
+                  SliverList.builder(
+                    itemCount: activeTransactions.length,
+                    itemBuilder: (context, index) => _buildTransactionTile(
+                      activeTransactions[index],
+                      colors,
+                    ),
                   ),
-                ),
+                if (activeTransactions.isNotEmpty && settledCycles.isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Divider(
+                        height: 1,
+                        thickness: 1,
+                        color: colors.border,
+                      ),
+                    ),
+                  ),
+                if (settledCycles.length == 1)
+                  SliverToBoxAdapter(
+                    child: _buildSettledCycleRow(settledCycles.first, colors),
+                  )
+                else if (settledCycles.length > 1)
+                  SliverToBoxAdapter(
+                    child: _buildSettledHistoryGroup(settledCycles, colors),
+                  ),
+                const SliverToBoxAdapter(child: SizedBox(height: 88)),
+              ],
             ],
           ),
           QuickCalculatorTab(
