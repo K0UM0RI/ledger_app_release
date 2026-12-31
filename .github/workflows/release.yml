@@ -221,8 +221,8 @@ jobs:
           patches=(build/release_assets/*.ldgpatch)
           assets+=("${patches[@]}")
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release edit "$tag" --title "$title" --notes-file build/release_assets/release_notes.md --latest
             gh release upload "$tag" "${assets[@]}" --clobber
+            gh release edit "$tag" --draft=false --prerelease=false --title "$title" --notes-file build/release_assets/release_notes.md --latest
           else
             gh release create "$tag" "${assets[@]}" --title "$title" --notes-file build/release_assets/release_notes.md --latest
           fi

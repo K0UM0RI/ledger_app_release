@@ -12,7 +12,7 @@ dependencies:
   ledger_app:
     path: ..
   file: ^7.0.1
-  package_info_plus: ^9.0.1
+  package_info_plus: ^10.2.2
   path_provider_platform_interface: ^2.1.2
   share_plus_platform_interface: ^6.0.0
   web: ^1.1.1
