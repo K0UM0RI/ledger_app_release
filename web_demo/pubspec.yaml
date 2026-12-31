@@ -13,7 +13,7 @@ dependencies:
   file: ^7.0.1
   package_info_plus: ^10.2.2
   path_provider_platform_interface: ^2.1.2
-  share_plus_platform_interface: ^6.0.0
+  share_plus_platform_interface: ^7.2.0
   web: ^1.1.1
 
 dependency_overrides:
